@@ -34,7 +34,14 @@
   show raw.where(block: true): set par(leading: 0.75em)
   set list(indent: 1.5em)
   set enum(indent: 1.5em)
-  
+
+  // Tables: tighter rows (default inset is 5pt all around) and normal line spacing inside cells
+  set table(inset: (x: 6pt, y: 2.5pt))
+  show table: set par(leading: 0.65em, spacing: 0.65em)
+
+  // Figures and tables: more room before and after, so the caption does not run into the next paragraph
+  show figure: set block(above: 2em, below: 3em)
+
   // Heading setup
   set heading(numbering: "1.")
   show heading: set block(above: 1.4em, below: 1em)
@@ -135,11 +142,11 @@
 #show: thesis.with(
   title: "Általános célú mintázott térbeli Bézier-görbék masszívan párhuzamos megjelenítése",
   authors : ((
-    name: "Gipsz Jakab",
+    name: "Miklecz Mihály",
     course: "Programtervező informatikus BSc"
   ),),
   supervisors : ((
-    name:"Dr. Témavezető Tamás",
+    name:"Bálint Csaba",
     role : "Egyetemi adjunktus"
   ),)
 )
@@ -353,10 +360,15 @@ Ezeknek a módszereknek a hibáit úgy csökkentem, hogy a szegmensekre osztott 
 
 == Görbeváltozatok
 
-Kirajzolás szempontjából három görbetípust különböztetek meg: Solid, Dotted és Patterned. Mindháromnál megadom a görbe végeinél a kupakokat (Round, Square, Butt, Triangle In, Triangle Out), az interpolálandó színeket, a szélességet, valamint azt, hogy csatlakozzanak-e az előző görbéhez.
+Kirajzolás szempontjából három görbetípust különböztetek meg: Solid, Dotted és Patterned @3_renderer. Mindháromnál megadom a görbe végeinél a kupakokat (Round, Square, Butt, Triangle In, Triangle Out), az interpolálandó színeket, a szélességet, valamint azt, hogy csatlakozzanak-e az előző görbéhez.
 - Solid: a görbének csak kupakjai vannak.
 - Dotted: megadom, hogy milyen távol legyenek egymástól a pontok, és egy pont a két megadott kupakból áll.
 - Patterned: a görbét szegmensekre osztom, és a szegmenseknek adok kupakokat.
+
+#figure(
+  image("images/3_renderer.png",width:80%),
+  caption: [Három külön eset a görbék megjelenítésére, a mintázat alapján. Patterned, Solid, Dotted]
+) <3_renderer>
 
 Az alkalmazásban a görbéknek egy közös interfésze van a görbe jellemzőinek megadására. A görbetípusok között a spacing és a dash_length argumentumok alapján döntök. Ha a görbe spacing adattagja nulla, akkor Solid, ha a spacing nem nulla, de a dash_length nulla, akkor Dotted, különben Patterned.
 
@@ -366,14 +378,91 @@ Végül az alkalmazásban használt görbéket a generált geometria módszerév
 
 = Geometria generálás
 
-Mivel a görbéket futás közben szeretném módosítani, nincs lehetőségem offline elkészíteni a háromszögelésüket, vagy egyszer kiszámolni, majd újra felhasználni őket. Mivel egy-egy görbénél a felbontást előre megadom, azaz nem függ a görbe alakjától, ezt a feladatot könnyen párhuzamosíthatom.
+A görbéket futás közben szeretném módosítani, ezért a háromszögelésüket nem készíthetem el előre, és nem is számolhatom ki egyszer, hogy aztán újrafelhasználjam. Ugyanakkor minden görbe felbontását előre megadom, és ez a felbontás nem függ a görbe alakjától. Így minden mintapont feldolgozása független a többitől, és a feladatot könnyen párhuzamosíthatom.
 
-Ha veszek egy harminckettes felbontású görbét, akkor a Bézier-görbét harminckét helyen értékelem ki, és ezekből az értékekből harmincegy szegmenst kell létrehoznom. Egy szegmens alakjának meghatározásához elég négy pontot ismernem, lásd @4point_segment.
+== Görbe kiválasztása
+
+A Bézier görbék kiértékeléséhez, szükgségem van a kontrollpontokra valamint az $t$ paraméterre. Az utobbiak miatt szügséges extra adatokat feltöltenem a GPU-ra, hogy eldöntsem, hogy az adott compute és vertex id-hoz. Melyik görbe kontrollpontjai és paramétere tartozik hozzá. Ehhez kettő segéd buffert használok fel *SampleMap* és *CurveIndices* (@mapping).
+- *SampleMap*: Tárolja az adott indexhez hanyadik görbe tartozik.
+- *CurveIndices*: Tárolja el, hogy az adott görbéhez melyik indexek vannak hozzá rendelve, pontosabban az első és utolsó indexe.
+
+#figure(
+  image("images/mapping.png", width: 80%),
+  caption: [A `SampleMap` minden mintapontnál megadja, melyik görbéhez tartozik, a `CurveIndices` pedig görbénként az első és az utolsó mintapont indexét.]
+) <mapping>
+
+Az extra értékek felhasználásával könnyen megkapható, hogy az adott id melyik görbéhez és melyik paraméterhez tartozik @curve_t, valamint a szomszédos paramétereket. Egy lehetséges probléme lehet az implementációval, hogy a div(a,b) instukcót a HLSL-ben implementálható $a/b$ és $a*(1/b)$ alakban, de $a*(1/a)$ értéke nem garantált hogy $1.0$ lesz. Mivel a tesztelések során nem tapasztaltam látható hibát, ezért meghagytam az egyszerűbb alakban.
+
+#figure(
+```GLSL
+  uint current_index = SampleMap[instance_id];
+  mat3x4 controll_points = CurveControlPoints[current_index];
+  uvec2 range = CurveIndices[current_index];
+  float t = float(instance_id - range.x) / float(range.y - range.x);
+  //float t = instance_id == range.y ? 1.0 : float(instance_id - range.x) / float(range.y - range.x);
+```,
+caption: [Adott instance_id alapján megkapott kontroll pontok és $t$ paraméter]
+) <curve_t>
+
+Az utobbi módszernél látható, hogy a CurveControlPoints és CurveIndices olvasás helye függ a SampleMap olvasás eredményétől, ami egy lassító tényező. Ezt lehet orvoslni azzal, hogy minden görbét egy fix felbontással adok meg így egyből meg tudom kapni a id-ból a görbe értékeit és a paramétert @curve_t_fixed. Ennek a módszernek a hátránya az, hogy olyan görbéknél ahol kissebb felbontás is elegendő ott feleslegesen számolunk értékeket. Olyan görbéknél ahol nagyobb felbontást szeretnénk használni ott először fel kell bontanunk a görbét kettő Bézier görbére ami könnyen megtehető. A CPP kódban a változó felbontású módszert implementáltam, mivel nem akarok olyan korlátozást adni, hogy a görbéknek fix felbontása legyen.
+Viszont ha tudjuk, hogy a mi specifikus estünkben egy fix felbontás minden görbénél elegendő, akkor ez a módszer könnyen implementálható, például, ha elég 32 helyen minden görbét kiértékelni @diff_res.
+
+#figure(
+```GLSL
+  uint current_index = instance_id / CURVE_RESOLUTION;
+  mat3x4 controll_points = CurveControlPoints[current_index];
+  float t = float(instance_id - (current_index * CURVE_RESOLUTION) / CURVE_RESOLUTION;
+```,
+caption: [Adott instance_id alapján megkapott kontoll pontok és $t$ paraméter, fix görbe felbontásoknál]
+) <curve_t_fixed>
+
+#figure(
+  image("images/res_solid_combined.png",width:80%),
+  caption: [Egy harmadfokú Bézier görbe különböző felbontásokkal: 16, 32, 256.]
+) <diff_res>
+
+== Szegmensek vágása
+
+A resterizációs során GPU lekezeli a háromszögek és egyenesek vágását, azonban nekem már a vertex shaderben szügséges a vetített pontok elő állítása. Erre azért van szügségem, mert a módszer képernyő koordináta rendszerben állítja elő a geometriát és így már a perspectív osztás utáni geometriával kell számolnom. Ahhoz, hogy helyes értékekkel számoljak már szükséges manuálisian a clipped szegmenseket elő állítanon @why_clip_re.
+A szegmensek vágása a mintázat elő állításához is fontos lesz mivel, ha nem mágom el, akkor a hosszuk a vetítés után végtelenhez tud közelíteni @long_screen_space_segment_re.
+
+#figure(
+  image("images/why_need_clipping.png",width:70%),
+  caption: [Ha egy AB szakaszt nem vágom el, akkor XZ szakaszt kapom meg vetítés eredményényének, miközben az XY a helyes érték]
+) <why_clip_re>
+
+#figure(
+  image("images/length_towards_infinity.png",width:90%),
+  caption: [Ha nem vágom el a szegmenst a közeli síknál, akkor a hossza a végtelenhez tarthat]
+) <long_screen_space_segment_re>
+
+
+Egy $(x, y, z, w)$ koordinátájú pont a látógúlán belül van, ha mind a hat síktól mért távolsága nemnegatív. Az oldalsíkoknál ezek a távolságok
+$ w + x, quad w - x, quad w + y, quad w - y. $
+A mélységnél a szokásos, $[0, 1]$ mélységtartományú vetítésben a közeli sík $z = 0$, a távoli sík pedig $z = w$ (ez a használt vetítési mátrixtól függ, reversed-Z esetén például a két sík felcserélődik), a két mélységi távolság tehát
+$ z, quad w - z. $
+Jelölje $D_k (bold(p))$ a $bold(p)$ pont $k$-adik síktól mért távolságát, azaz a fenti hat kifejezés közül a $k$-adikat. Mivel ezek a távolságok a vágási térben, azaz a homogén koordinátákban, a $w$-vel való osztás előtt lineárisak, a szegmens $bold(A)$ és $bold(B)$ végpontja között $bold(A) + t (bold(B) - bold(A))$ alakban mozogva a $k$-adik sík távolsága is lineárisan változik $D_k (bold(A))$ és $D_k (bold(B))$ között. A síkot ott metszi a szegmens, ahol
+$ t_k = -(D_k (bold(A))) / (D_k (bold(B)) - D_k (bold(A))). $
+
+A vágás a Liang--Barsky-algoritmust követi @liang-barsky. A szegmens helyzetétől függően három eset lehetséges.
++ Ha minden $k$-ra $D_k (bold(A)) >= 0$ és $D_k (bold(B)) >= 0$, akkor a szegmenst nem kell vágnom.
++ Ha van olyan $k$, amelyre $D_k (bold(A)) < 0$ és $D_k (bold(B)) < 0$, akkor a szegmenst eldobom: a csúcs pozíciója NaN lesz, így a raszterizáló az összes háromszögét eldobja. Ugyanígy dobom el a szegmenst akkor is, ha valamelyik végpontja már NaN.
++ Különben a $D_k (bold(B)) - D_k (bold(A)) > 0$ síkok $t_k$ értékei közül a legnagyobb adja a $t_0$, a $D_k (bold(B)) - D_k (bold(A)) < 0$ síkoké közül a legkisebb a $t_1$ értéket, $t_0 >= 0$ és $t_1 <= 1$ mellett. Ha $t_0 >= t_1$, akkor nincs olyan $t$, amelyre minden $D_k$ nemnegatív, ezért ezt a szegmenst is eldobom. Egyébként az új végpontok $bold(A) + t_0 (bold(B) - bold(A))$ és $bold(A) + t_1 (bold(B) - bold(A))$.
+
+A homogén koordinátákban végzett lineáris interpoláció a vetítés után is a szegmens egy pontját adja, ezért a vágott végpontokat ugyanúgy oszthatom el $w$-vel, mint az eredetieket. A többi görbe mentén interpolált értékeket, például a színt és az ívhosszokat is $t_0$ és $t_1$ paraméterrel interpolálom a két végpont között.
+
+A vágás a háromszögelést is befolyásolja. Ha $t_0 > 0$, akkor a szegmens kezdőpontját levágtam, és a kezdőpont előtti szomszédos pont már nem a sarok szomszédja; ugyanez igaz a végpontra, ha $t_1 < 1$. Ilyenkor úgy veszem, hogy abban a pontban véget ért a görbe.
+
+A szomszédos pontot nem vágom a szegmenssel együtt, mert abból csak az irányt használom. Ha viszont a közeli sík mögé esik, akkor a perspektív osztás után rossz irányt adna @why_clip_re, ezért a sarokpont felé húzom egészen a közeli síkig. A mélységi távolságokból számolom, hogy a sarokpont felé mekkora $t$ paraméternél éri el a síkot, és a szomszédos pontot $bold(N) + t (bold(C) - bold(N))$-re cserélem.
+
+== Geometria előállítása
+
+Ha veszek egy harminckettes felbontású görbét, akkor a Bézier-görbét harminckét helyen értékelem ki, és ezekből az értékekből harmincegy szegmenst kell létrehoznom. Egy szegmens alakjának meghatározásához elég négy pontot ismernem, lásd @4point_segment_re.
 
 #figure(
   image("images/segment_from4point.png",width:80%),
   caption: [Egy szegmens előállításához csak négy szomszédos pont szükséges]
-) <4point_segment>
+) <4point_segment_re>
 
 Egy-egy szegmens csatlakozásánál maximum három pontot használok, és azok három szomszédos ponttól függenek, ezért egyszerűbb magukat a sarkokat venni. A sarkoknál négy plusz egy esetet különböztetek meg, és ezek befolyásolják a háromszögelést.
 - Egyenes eset: amikor három egymást követő pont egy egyenesbe esik.
@@ -384,8 +473,8 @@ Egy-egy szegmens csatlakozásánál maximum három pontot használok, és azok h
 
 #figure(
   image("images/triangulation_combined.png",width:80%),
-  caption: [Háromszögelések esete]
-) <triangulation>
+  caption: [Háromszögelések esete: egyenes szög, tompa szög, hegyes szög és az átfedés esete.]
+) <triangulation_re>
 
 Először a háromdimenziós pontokat képernyő-koordináta-rendszerbe képezem, mivel a görbék vastagságát pixelekben adom meg, és a háromszögelés is két dimenzióban történik. A $bold(p)$ világkoordinátájú pontból a nézeti-vetítési mátrixszal kapom az $(x, y, z, w)$ vágási koordinátát, majd a perspektív osztás után $(x\/w, y\/w)$ a $W times H$ méretű képernyőre képezem:
 
@@ -407,7 +496,7 @@ $ bold(m) = (bold(r)_"be" + bold(r)_"ki") / (1 + cos alpha), quad bold(o) = s bo
 
 Mivel $|bold(r)_"be" + bold(r)_"ki"| = 2 cos(alpha/2)$ és $1 + cos alpha = 2 cos^2(alpha/2)$, ezért $|bold(m)| = 1 / cos(alpha/2)$, és $bold(m)$ a két normális szögfelezőjébe mutat. A $bold(C) plus.minus h bold(m)$ pont tehát pontosan a két szegmens $h$ távolságra eltolt szélének metszéspontja, és ehhez sem normalizálásra, sem szögfüggvényre nincs szükségem. A sarokban találkozó két szegmens ugyanazt a két metszéspontot számolja ki, ezért köztük nem marad rés, és nem is fedik egymást. A 4-es csúcs egybeesik a 3-assal.
 
-*Egyenes eset* ($cos alpha = 1$). Ekkor $bold(r)_"be" = bold(r)_"ki"$, ezért a miter képlete $bold(m) = (2 bold(r)_"be") / 2 = bold(r)_"be"$-re egyszerűsödik, és a csúcsok a $bold(C) plus.minus h bold(r)_"be"$ pontokba kerülnek. A szegmens egy $l_"be" times 2h$ méretű téglalap, amelyet a két háromszög átlósan oszt ketté (@triangulation, első sor). Az egyenes esetet tehát nem kezelem külön, a tompa szög képletéből adódik.
+*Egyenes eset* ($cos alpha = 1$). Ekkor $bold(r)_"be" = bold(r)_"ki"$, ezért a miter képlete $bold(m) = (2 bold(r)_"be") / 2 = bold(r)_"be"$-re egyszerűsödik, és a csúcsok a $bold(C) plus.minus h bold(r)_"be"$ pontokba kerülnek. A szegmens egy $l_"be" times 2h$ méretű téglalap, amelyet a két háromszög átlósan oszt ketté (@triangulation_re, első sor). Az egyenes esetet tehát nem kezelem külön, a tompa szög képletéből adódik.
 
 *Hegyes szög* ($cos alpha < 0$). Ahogy $alpha$ a 180 fokhoz közelít, $|bold(m)| = 1/cos(alpha/2)$ a végtelenhez tart, ezért a külső oldalon a miter csúcs túl messze kerülne a görbétől. A belső oldalon viszont a miter csúcs a görbén belül marad, ott továbbra is azt használom. A belső oldal az, amerre a görbe fordul: a sarok saját koordináta-rendszerében a jobb oldal, ha $bold(r)_"ki" dot bold(d)_"be" < 0$. Legyen $sigma = 1$, ha a belső oldal a jobb, különben $sigma = -1$. A belső oldali csúcs eltolása
 
@@ -421,7 +510,7 @@ A külső oldali csúcs tehát a befutó szegmens szélén, a sarkon $h tan(alph
 
 $ bold(o) = -sigma bold(r)_"be" + tan(alpha/4) bold(d)_"be", quad bold(o)_4 = -sigma bold(r)_"ki" - tan(alpha/4) bold(d)_"ki". $
 
-A $tan(alpha/4)$ értékét sem szögfüggvénnyel számolom: $cos(alpha/2) = bold(r)_"be" dot bold(b)$, és $tan(alpha/4) = sqrt((1 - cos(alpha/2)) / (1 + cos(alpha/2)))$. A $(2, 3, 4)$ háromszög, amelynek csúcsai a belső miter csúcs és a két külső pont, tölti ki a két szegmens közötti éket (@triangulation, utolsó sor, kék). A következő szegmens kezdőpontjánál a saját koordináta-rendszerében $bold(d)'_"be" = -bold(d)_"ki"$, $bold(r)'_"be" = -bold(r)_"ki"$, és a fordulás iránya is megfordul, azaz $sigma' = -sigma$. A külső csúcsa így $-sigma' bold(r)'_"be" + tan(alpha/4) bold(d)'_"be" = bold(o)_4$, vagyis pontosan a 4-es csúcsra esik. Mivel kezdőpontnál nincs 4-es csúcs, az éket csak a korábbi szegmens rajzolja ki, ezért ott sem marad rés, és nincs átfedés.
+A $tan(alpha/4)$ értékét sem szögfüggvénnyel számolom: $cos(alpha/2) = bold(r)_"be" dot bold(b)$, és $tan(alpha/4) = sqrt((1 - cos(alpha/2)) / (1 + cos(alpha/2)))$. A $(2, 3, 4)$ háromszög, amelynek csúcsai a belső miter csúcs és a két külső pont, tölti ki a két szegmens közötti éket (@triangulation_re, utolsó sor, kék). A következő szegmens kezdőpontjánál a saját koordináta-rendszerében $bold(d)'_"be" = -bold(d)_"ki"$, $bold(r)'_"be" = -bold(r)_"ki"$, és a fordulás iránya is megfordul, azaz $sigma' = -sigma$. A külső csúcsa így $-sigma' bold(r)'_"be" + tan(alpha/4) bold(d)'_"be" = bold(o)_4$, vagyis pontosan a 4-es csúcsra esik. Mivel kezdőpontnál nincs 4-es csúcs, az éket csak a korábbi szegmens rajzolja ki, ezért ott sem marad rés, és nincs átfedés.
 
 *Overlap*. A belső miter csúcs a sarokból mindkét szegmens mentén $h tan(alpha/2)$ távolságra hátrál. Ha ez nagyobb, mint a két szegmens közül a rövidebbik, azaz
 
@@ -431,46 +520,48 @@ akkor a belső csúcs a szegmens másik végén is túlnyúlik, a háromszögsá
 
 $ bold(o) = bold(d)_"be" + s bold(r)_"be". $
 
-A túlnyúló részt a pixel shader alakítja ki a csatlakozás típusa szerint: kerek csatlakozásnál a $bold(C)$ középpontú, $h$ sugarú félkört hagyja meg, szögletesnél a téglalapot változatlanul. A két szegmens ilyenkor fedi egymást (@triangulation, bal alsó rész), ezért átlátszó színnél az átfedésben kétszer keverem be a görbe színét. Ezt elfogadom, mert csak rövid szegmenseknél és éles fordulóknál fordul elő, ahol a hiba kis területre esik. Tompa szögnél nem vizsgálom az átfedést, mert ott $tan(alpha/2) <= 1$, a belső csúcs tehát legfeljebb $h$ távolságra hátrál, és ez csak $h$-nál rövidebb szegmenseknél okoz hibát.
+A túlnyúló részt a pixel shader alakítja ki a csatlakozás típusa szerint: kerek csatlakozásnál a $bold(C)$ középpontú, $h$ sugarú félkört hagyja meg, szögletesnél a téglalapot változatlanul. A két szegmens ilyenkor fedi egymást (@triangulation_re, bal alsó rész), ezért átlátszó színnél az átfedésben kétszer keverem be a görbe színét. Ezt elfogadom, mert csak rövid szegmenseknél és éles fordulóknál fordul elő, ahol a hiba kis területre esik. Tompa szögnél nem vizsgálom az átfedést, mert ott $tan(alpha/2) <= 1$, a belső csúcs tehát legfeljebb $h$ távolságra hátrál, és ez csak $h$-nál rövidebb szegmenseknél okoz hibát.
 
 *Görbe vég*. Ha a sarokban nincs szomszédos szegmens, mert a pont a görbe első vagy utolsó pontja, akkor a szomszédos pont helyére a szegmens másik végpontját teszem: $bold(N) = bold(Q)$. Ekkor $bold(d)_"ki" = -bold(d)_"be"$ és $cos alpha = -1$, vagyis a görbe vége a teljes visszafordulás esete, és külön elágazás nélkül az overlap képletét kapja:
 
 $ bold(o) = bold(d)_"be" + s bold(r)_"be". $
-/*
-A szegmens tehát $h$ távolsággal túlnyúlik a görbe végén, és ebből a téglalapból a pixel shader vágja ki a görbéhez megadott kupakot: Butt kupaknál a végpontnál levágja, Square kupaknál a téglalapot meghagyja, Round kupaknál $h$ sugarú félkört, Triangle Out és Triangle In kupaknál pedig háromszöget formál belőle. Egyik kupak sem nyúlik $h$-nál messzebbre a végponttól, ezért a meghosszabbítás mindegyikhez elég.
 
-A pixel shader a görbe alakját két interpolált koordinátából számolja. Az $a$ hossz menti koordináta a szegmens kezdőpontjában 0, a végpontjában $l_"be"$, a kettő között lineáris. A kezdőpont csúcsainál $a = -h (bold(o) dot bold(d)_"be")$, a végpont csúcsainál $a = l_"be" + h (bold(o) dot bold(d)_"be")$, így a meghosszabbított csúcsoknál $a = -h$, illetve $a = l_"be" + h$. Az oldalirányú koordináta a sáv két szélén $plus.minus h$, a 4-es csúcsnál pedig az eltolás $bold(r)_"be"$-re vett vetülete. Mindkettőt perspektív korrekció nélkül interpolálom, mivel képernyőtérben számoltam őket.
-*/
-== Segment Clipping <segment_clipping>
+== Numerikus hibák kezelése
 
-A háromszögelés képernyő-koordináta-rendszerben, a perspektív osztás után történik, ezért a szegmenst még az osztás előtt, látógúla alapján vágnom kell. A raszterizáló ugyan maga is vágja a háromszögeket, de a vertex shader már a $w$-vel osztott pontokkal számol, és ha a vágást nem teszem meg, akkor hibás pontokkal számolnék.
+Ahhoz, hogy a görbék helyesen megjelenlyenek, akár magas felbontánál is, biztosra kell mennem, hogy a görbe szegmensei helyesekenk kell lennie. Pontosabban az a fontos, hogy az egymás melleti szegmensek kiszámolt vertex pozicióinak meg kell egyeznie. Különben a görbében lyukak jelennek meg @res_holes.
 
 #figure(
-  image("images/why_need_clipping.png",width:70%),
-  caption: [Ha nem vágom el a szakaszokat a látógúla éleinél, akkor rosszak a vetített egyenesek a képernyő-koordináta-rendszerben.]
-) <why_clip>
+  image("images/1000_res_holes.png",width:99%),
+  caption: [1000 feblontás mellett a görbén belűl látható a háttér színe.]
+) <res_holes>
 
-Egy $(x, y, z, w)$ koordinátájú pont a látógúlán belül van, ha mind a hat síktól mért távolsága nemnegatív. Az oldalsíkoknál ezek a távolságok
-$ w + x, quad w - x, quad w + y, quad w - y. $
-A mélységnél a szokásos, $[0, 1]$ mélységtartományú vetítésben a közeli sík $z = 0$, a távoli sík pedig $z = w$ (ez a használt vetítési mátrixtól függ, reversed-Z esetén például a két sík felcserélődik), a két mélységi távolság tehát
-$ z, quad w - z. $
-Jelölje $D_k (bold(p))$ a $bold(p)$ pont $k$-adik síktól mért távolságát, azaz a fenti hat kifejezés közül a $k$-adikat. Mivel ezek a távolságok a vágási térben, azaz a homogén koordinátákban, a $w$-vel való osztás előtt lineárisak, a szegmens $bold(A)$ és $bold(B)$ végpontja között $bold(A) + t (bold(B) - bold(A))$ alakban mozogva a $k$-adik sík távolsága is lineárisan változik $D_k (bold(A))$ és $D_k (bold(B))$ között. A síkot ott metszi a szegmens, ahol
-$ t_k = -(D_k (bold(A))) / (D_k (bold(B)) - D_k (bold(A))). $
+A hibák kettő fő helyről jöhetnek elő, egyik az hogy maguk a kiszámolt csúcsok nem egyeznek meg. Másik az hogy a két szegmens két különböző ágra lép, például az egyik úgy veszi, hogy tompa szöggel dolgozunk a másik, hogy hegyes szöggel.
 
-A vágás a Liang--Barsky-algoritmust követi @liang-barsky. A szegmens helyzetétől függően három eset lehetséges.
-+ Ha minden $k$-ra $D_k (bold(A)) >= 0$ és $D_k (bold(B)) >= 0$, akkor a szegmenst nem kell vágnom.
-+ Ha van olyan $k$, amelyre $D_k (bold(A)) < 0$ és $D_k (bold(B)) < 0$, akkor a szegmenst eldobom: a csúcs pozíciója NaN lesz, így a raszterizáló az összes háromszögét eldobja. Ugyanígy dobom el a szegmenst akkor is, ha valamelyik végpontja már NaN.
-+ Különben a $D_k (bold(B)) - D_k (bold(A)) > 0$ síkok $t_k$ értékei közül a legnagyobb adja a $t_0$, a $D_k (bold(B)) - D_k (bold(A)) < 0$ síkoké közül a legkisebb a $t_1$ értéket, $t_0 >= 0$ és $t_1 <= 1$ mellett. Ha $t_0 >= t_1$, akkor nincs olyan $t$, amelyre minden $D_k$ nemnegatív, ezért ezt a szegmenst is eldobom. Egyébként az új végpontok $bold(A) + t_0 (bold(B) - bold(A))$ és $bold(A) + t_1 (bold(B) - bold(A))$.
+// TODO jobban bevezetni a tesztet, vagy előbb bevezetni a tesztet és utána említeni az első verziót
+Az első háromszögelés verziómbat, ami compute shadert haznált átültettem Juliába és megmértem, hogy mekkorák a különbségek az egymást követő szegmensek csúcsi között (@naive_triangulation). Ha mind a kettő ág az overlap esetre esik, akkor nem mérek különbséget, mert tudom, hogy akkor a sarkok különböznek. A teszt során egy 100 px hosszú szegmenst forgattam egy másik körül a [0,360] fokban,  720000 helyen kiértékelve.
 
-A homogén koordinátákban végzett lineáris interpoláció a vetítés után is a szegmens egy pontját adja, ezért a vágott végpontokat ugyanúgy oszthatom el $w$-vel, mint az eredetieket. A többi görbe mentén interpolált értékeket, például a színt és az ívhosszokat is $t_0$ és $t_1$ paraméterrel interpolálom a két végpont között.
+#figure(
+  image("images/line_join_gap_sweep_naiv.png",width:100%),
+  caption: [Naív változata a háromszögelésnek, a miter csatlakozásoknál pontos, de a bevel csatlakozásoknál ki hibák elő jönnek. A jelentős hibák a Egyenes/Miter  és az overlap váltásnál jönnek elő. ]
+) <naive_triangulation>
 
-A vágás a háromszögelést is befolyásolja. Ha $t_0 > 0$, akkor a szegmens kezdőpontját levágtam, és a kezdőpont előtti szomszédos pont már nem a sarok szomszédja; ugyanez igaz a végpontra, ha $t_1 < 1$. Ilyenkor úgy veszem, hogy abban a pontban véget ért a görbe.
+// TODO, javítások, kód vagy pseudó koddal
 
-A szomszédos pontot nem vágom a szegmenssel együtt, mert abból csak az irányt használom. Ha viszont a közeli sík mögé esik, akkor a perspektív osztás után rossz irányt adna @why_clip, ezért a sarokpont felé húzom egészen a közeli síkig. A mélységi távolságokból számolom, hogy a sarokpont felé mekkora $t$ paraméternél éri el a síkot, és a szomszédos pontot $bold(N) + t (bold(C) - bold(N))$-re cserélem.
+#figure(
+  image("images/line_join_gap_sweep_javitott.png",width:100%),
+  caption: [Javított változata a háromszögelésnek, itt mendenhol a két egymást követő szegmens ugyan arra az ágra meg és ugyan azt az értéket számolja ki.]
+) <improved_triangulation>
 
 = Mintázat
 
-A Dotted és Patterned görbéknél mintázatot is számolok, és a mintázatoknál két irányba tudok elmenni. Az egyik, hogy az egész mintázatot képernyőtérben számolom, azaz a minták távolságát pixelekben adom meg. Ennek a módszernek az az előnye, hogy akármilyen közel megy a kamera a görbéhez, a minták közötti távolság a képernyőn állandó marad, így a görbe nem tűnhet el két minta között. A problémája az, hogy kis kameramozgásnál is drasztikusan elmozdulhatnak a minták (@screen_space_pattern). Ennek az az oka, hogy az ívhosszat a görbe elejétől mérem: ha a görbe eleje a vetítés után kicsit elmozdul vagy megnyúlik, akkor a mintázat a görbe teljes hosszán eltolódik, és ez az eltolódás a görbe vége felé halmozódik.
+A Dotted és Patterned görbébél mintázatot is számolok. Viszont a kérdés az hogy hogyan adjam meg a mintázatot. Kettő fő irányba lehet elindulni a mintázatnál, az egyik hogy a minták távolsága képernyő koordináta rendszerben van. Azaz kettő egymást követő pont távolsága kamera távolságtól független. A másik lehetőség, hogy a minták távolsága világ koordináta rendszerben van, azaz két egymást követő minta távolsága, világ koordináta rendszerben független a kamera távolságátol.
+
+// A Dotted és Patterned görbéknél mintázatot is számolok, és a mintázatoknál két irányba tudok elmenni. Az egyik, hogy az egész mintázatot képernyőtérben számolom, azaz a minták távolságát pixelekben adom meg. Ennek a módszernek az az előnye, hogy akármilyen közel megy a kamera a görbéhez, a minták közötti távolság a képernyőn állandó marad, így a görbe nem tűnhet el két minta között. A problémája az, hogy kis kameramozgásnál is drasztikusan elmozdulhatnak a minták (@screen_space_pattern). Ennek az az oka, hogy az ívhosszat a görbe elejétől mérem: ha a görbe eleje a vetítés után kicsit elmozdul vagy megnyúlik, akkor a mintázat a görbe teljes hosszán eltolódik, és ez az eltolódás a görbe vége felé halmozódik.
+
+// TODO local coordinate system
+// TODO arc length
+// TODO screen length patterning (frac)
+// TODO world patterning
 
 #figure(
   image("images/overlay_50.png",width:90%),
@@ -680,16 +771,18 @@ A minták középpontjai így a lánc közös rácsára kerülnek: a $k$-adik k�
 
 A csatlakozásoknál a mintázat folytonosságát ugyanaz a nyírás biztosítja, mint a görbén belüli sarkoknál: a $sigma$ értékét a szomszédos görbe mintavételi pontjából számolom, ezért a minta a lánc belső csatlakozásain sem törik meg. Mivel a belső csatlakozás mindkét oldalán van szomszédos szegmens, az ívhosszat ott a szegmens saját tartományára korlátozom, a görbevég esete pedig csak a lánc két végén fordulhat elő.
 
-= Mérések
+= Eredmények
 
 
-= Hibák
+== Szélső esetek
 
 
 
-== Összefoglalás
+= Összefoglalás
 
 = Fejlesztési lehetőségek
+
+// TOOD szétszórni többi fejezetbe
 
 A módszert több irányba is tovább lehetne fejleszteni. Ezeket nem valósítottam meg, mert olyan eszközt igényelnek, amely nem mindenhol elérhető, vagy további feltételezéseket kívánnak a használt görbékről.
 
