@@ -19,3 +19,25 @@ canton-rational-complex:
     date: 2025-07-31
     url: https://arxiv.org/abs/2507.23485
     note: "arXiv:2507.23485"
+
+imgui-polyline:
+    type: Web
+    title: Polyline Rendering
+    parent:
+        type: Repository
+        title: Dear ImGui Wiki
+    url:
+        value: https://web.archive.org/web/20260615000521/https://github.com/ocornut/imgui/wiki/Polyline-Rendering
+        date: 2026-06-15
+
+terrell-instanced-lines:
+    type: Web
+    title: "Instanced Line Rendering Part II"
+    author: "Terrell, Rye"
+    date: 2021-10-01
+    parent:
+        type: Blog
+        title: wwwtyro.net
+    url:
+        value: https://web.archive.org/web/20261107163056/https://wwwtyro.net/2021/10/01/instanced-lines-part-2.html
+        date: 2026-11-07
