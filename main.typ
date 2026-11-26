@@ -143,7 +143,7 @@
   title: "Általános célú mintázott térbeli Bézier-görbék masszívan párhuzamos megjelenítése",
   authors : ((
     name: "Miklecz Mihály",
-    course: "Programtervező informatikus BSc"
+    course: "Programtervező informatikus MSc"
   ),),
   supervisors : ((
     name:"Bálint Csaba",
@@ -242,7 +242,7 @@ Háromdimenziós görbék megjelenítésére több módszert vizsgáltam meg, ez
 - változtatható-e a vastagság;
 - támogatja-e a mintázatokat, azaz meg tudok-e jeleníteni szaggatott vagy pontozott görbét is;
 - használható-e térben, azaz nemcsak egy síkban adhatom-e meg a görbét;
-- hordozható-e más grafikus API-kra.
+- API agnosztikus-e.
 Más szempontok is vannak, például a színek és az átlátszóság kezelése, az élsimítás és a teljesítmény, de ezekre csak néhány helyen térek ki ebben a fejezetben.
 
 === Vonalprimitíven alapuló módszerek
@@ -268,7 +268,7 @@ Vonalprimitívvel egyenes szakaszokat rajzolhatok: ilyen például a `GL_LINE_ST
     [stippledRectangularLines], [Nem],
     [stippledSmoothLines], [Nem]
   ),
-  caption: [AMD Radeon(TM) 610M (2022) által támogatott algoritmusok],
+  caption: [AMD Radeon(TM) 610M (2022) által támogatott algoritmusok a `VK_KHR_line_rasterization`-hoz],
 ) <amd_impl_table>
 
 - Vertex és fragment shader: a legegyszerűbb megoldás, hogy a vertex shaderben kiszámolom a pont képernyőkoordinátáit, a fragment shaderben pedig az interpolált értékből meghatározom, mely fragmenteket dobom el. A mintázat nem megfelelő, mert a szegmensek hossza nem egyezik meg a mintázat hosszával @gl_segment_curve. Ezt kiküszöbölhetem úgy, hogy a CPU-n kiszámolom a görbe ívhosszát az adott pontig. Ezt viszont minden képkockánál újra kell számolnom, mert a mintázat képernyőtérben van, a kamera pedig mozoghat. Ha kiszámolom, a Vulkan-verzióhoz hasonló ábrát kapok @vs_segment_curve.
@@ -311,7 +311,7 @@ Több interfész létezik GPU-val gyorsított vektorgrafikára, így Bézier-gö
 
 Hátrányuk, hogy csak kétdimenziós megjelenítésre alkalmasak. Megkerülhetném ezt úgy, hogy a CPU-n kiszámolom a kontrollpontok képernyőkoordinátáit, de ez Bézier-görbéknél nem elég. A Bézier-görbék ugyan affin invariánsak, a 3D-s alkalmazások perspektív vetítése viszont nem affin. Vetítés után racionális Bézier-görbét kapok, amelyet ezekkel az interfészekkel nem tudok megjeleníteni. Ezért két lehetőségem marad: pontok sorozataként adom meg a görbét, vagy de Casteljau-algoritmussal addig osztom kisebb Bézier-görbékre, amíg a hiba elég kicsi nem lesz. Mindkét módszernél sok CPU-időt használok fel, mert minden képkockánál újra kell számolnom.
 
-Emellett ezekkel az interfészekkel az ábra elemeit festőalgoritmussal rajzolom ki, ezért nem tudok mélységet használni, és nem tudom kezelni azt az esetet, amikor két görbe takarja egymást. Az NV_path_rendering támogatja a mélységet, de az az ábra síkjának mélységére vonatkozik, nem a benne lévő elemekére.
+Emellett ezek az interfészek az ábra elemeit festőalgoritmussal rajzolják ki, a megadás sorrendjében, ezért nem használnak mélységet, és nem kezelik azt az esetet, amikor két görbe felváltva takarja egymást (@spiral). Az NV_path_rendering támogatja a mélységet, de az az ábra síkjának mélységére vonatkozik, nem a benne lévő elemekére.
 
 Ezeknél az interfészeknél egy másik probléma, hogy változó geometria megjelenítésére nem alkalmasak. Affin transzformációkat, például forgatást és eltolást minimális költséggel hajthatok végre rajtuk. A kontrollpontok módosítása viszont jelentős költséget jelent.
 
@@ -329,7 +329,6 @@ Ezeknél az interfészeknél egy másik probléma, hogy változó geometria megj
 //  image("images/nvpr_3d.png",width:80%),
 //  caption: [NV_path_rendering használatával elkészített 3D Bézier görbék]
 //) <nvpr_3d>
-// TODO jobb ábra a hibás mélységekre.
 
 === Generált geometria
 
@@ -339,9 +338,64 @@ Az egyik legegyszerűbb módszer a geometria shader használata: a bejövő gör
 
 Ennek a módszernek egy másik változata, hogy a sarkokat nem a pixel shaderben kerekítem le, hanem négyszög helyett bonyolultabb alakot, mondjuk egy kétdimenziós kapszulát használok, amelynek mindkét vége félkör alakú.
 
-A két módszerrel az a problémám, hogy az átlátszóságot nem tudom jól kezelni, mert a görbe két szomszédos szegmense fedi egymást. Ezért a görbén olyan pontok jelennek meg, ahol az alpha blending során kétszer adom hozzá a görbe színét. Emellett a görbéknél gyakran alpha blendinggel valósítom meg az anti-aliasingot, ezért akkor is megjelenhetnek hibák, ha a görbe nem átlátszó.
+A két módszerrel az a problémám, hogy az átlátszóságot nem tudom jól kezelni, mert a görbe két szomszédos szegmense fedi egymást. Ezért a görbén olyan pontok jelennek meg (@quad_blend), ahol az alpha blending során kétszer veszem hozzá a görbe színét. 
+Emellett a görbéknél gyakran az élsimításra alpha blendinget szoktak használni, és ilyenkor meg jelenhetnek hibák (@quad_aa). Az utobbit hibán lehet javítani Order Independent Transparency használatával.
 
-Ezeknek a módszereknek a hibáit úgy csökkentem, hogy a szegmensekre osztott görbét háromszögelem. Így elkerülöm, hogy két egymást követő szegmens fedje egymást. Ilyen háromszögelést használ az ImGui a CPU-n, Rye Terrell pedig a GPU-n. Az utóbbi megoldással olyan problémáim vannak, hogy a szegmenseket összekötő join egy külön drawcall, valamint az implementációjában nem kezel le minden esetet, és így könnyen létre tudok hozni olyan ábrát, ahol a háromszögelésnél nagy hiba keletkezik.
+#figure(
+  image("images/quad_blend_problem.png",width:90%),
+  caption: [Ha a görbe szegmenseit egyszerű négyszögekkel közelítem és alpha blendet használok, akkor sötét pontok jelennek meg a görbén.]
+) <quad_blend>
+
+#figure(
+  image("images/quad_aa_problem.png",width:90%),
+  caption: [Ha a görbe szegmenseit egyszerű négyszögekkel közelítem és alpha blendet használok élsimításra. Ha mindig a legközelebbi szegmenst rajzolom ki először, akkor görbe belsejébe be kerül a háttér színe.]
+) <quad_aa>
+
+== Módszerek összefoglalása
+
+A meglévő módszerek közül a vonal primitíveken alapulók a legegyszerűbbek, viszont nagyon limitált a felhasználhatóságuk és driver függőek is. A SVG-raszterizációs módszerek jó minőségű ábrát állítanak elő, viszont nem három dimenzóra lettek tervezve.
+A görbe háromszögelésén alapúló módszerek lekezelik a három dimenziós görbéket, de az egyszerű módszerek nem kezelik le jól az alpha keverést.
+
+A módszereket a fejezet elején felsorolt szempontok szerint a táblázat foglalja össze (@methods_table).
+
+#page(flipped: true)[
+  #figure(
+    table(
+      columns: (auto, 1fr, 1fr, 1fr),
+      align: (left + horizon, left, left, left),
+      inset: (x: 6pt, y: 5pt),
+      table.header(
+        [*Szempont*], [*Vonalprimitív*], [*Vektorgrafika*], [*Generált geometria*],
+      ),
+      [Pixelben megadható, távolságtól független vastagság],
+      [Igen. A vonalvastagság képernyőtérben értendő, nem függ a kamera távolságától.],
+      [Igen, ha az útvonalat úgy számolom, hogy már a vetített pontokat adom át.],
+      [Igen. A geometriát képernyő térben állítom elő.],
+
+      [Változtatható vastagság],
+      [Nem. Az 1 pixelnél nagyobb vastagság nem biztosított, DX11-ben pedig egyáltalán nem állítható.],
+      [Igen.],
+      [Igen.],
+
+      [Mintázatok],
+      [API-függő: beépítve csak a `glLineStipple` és a `VK_KHR_line_rasterization` támogatja vagy saját shaderek használatával. Csak különböző szaggatás támogat.],
+      [Igen. Az SVG teljes eszköztárát használhatom (`stroke-dasharray`, vonalvégek), és a mintázat az illesztéseknél is folytonos.],
+      [Igen, ha kiszámolom az ívhosszakat. Hogy milyen mintázatokat támogat, az az implementációtól függ.],
+
+      [Térbeli görbék],
+      [Igen.],
+      [Nem. Csak síkbeli ábrát rajzol, térbeli görbéhez minden képkockában a CPU-n kellene vetítenem a görbét.],
+      [Igen.],
+
+      [API-agnosztikus],
+      [Nem. A vastag vonal és a beépített mintázat támogatása API-tól és eszköztől függ.],
+      [Nem. Az NV\_path\_rendering NVIDIA-specifikus OpenGL-bővítmény.],
+      [Igen. Csak a grafikus API-k közös funkcióit használja.],
+    ),
+    caption: [A jelenlegi módszerek összehasonlítása a fejezet elején felsorolt szempontok szerint.],
+  ) <methods_table>
+]
+
 
 
 //Mivel a vonalprimitívekkel nem lehet szép vastag görbét létrehozni, ezért nekünk kell elkészítenünk a geometriát.
@@ -357,6 +411,10 @@ Ezeknek a módszereknek a hibáit úgy csökkentem, hogy a szegmensekre osztott 
 //- https://developer.nvidia.com/gpugems/gpugems3/part-iv-image-effects///chapter-25-rendering-vector-art-gpu
 //- http://artgrammer.blogspot.com/2011/07/drawing-polylines-by-tessellation.html
 //- Előző munkám
+
+A fentiek alapján én a genereált geometriákt használó módszert implemntálok. A átlátszóság javítására egy olyan háromszögelést kell létrehoznom, ami minimalizálja az átfedéseket. Valamint mintázatokat is szeretnék támogatni/*kicsit furán hangzik a mondat*/. Nem én vagyok az első, aki jobb háromszögeléssel gözelíti a görbét. ImGUI /*TODO ref https://web.archive.org/web/20260615000521/https://github.com/ocornut/imgui/wiki/Polyline-Rendering*/, ahol a CPU-n számolják ki a háromszögelést, de mintázatokról nem írnak. Rye Terrel /* TODO ref https://web.archive.org/web/20261107163056/https://wwwtyro.net/2021/10/01/instanced-lines-part-2.html*/, ahol ő a GPU-n végzi el a számításokat, de mintázatot ugyaúgy nem kezel le és olyan eseteket sem, mint a miter csúcs túl kicsi szögben a végtelenbe tart.
+
+// https://web.archive.org/web/20260615000521/https://github.com/ocornut/imgui/wiki/Polyline-Rendering
 
 == Görbeváltozatok
 
@@ -528,40 +586,91 @@ $ bold(o) = bold(d)_"be" + s bold(r)_"be". $
 
 == Numerikus hibák kezelése
 
-Ahhoz, hogy a görbék helyesen megjelenlyenek, akár magas felbontánál is, biztosra kell mennem, hogy a görbe szegmensei helyesekenk kell lennie. Pontosabban az a fontos, hogy az egymás melleti szegmensek kiszámolt vertex pozicióinak meg kell egyeznie. Különben a görbében lyukak jelennek meg @res_holes.
+Ahhoz, hogy a görbék nagy felbontásnál is helyesen jelenjenek meg, az egymás melletti szegmenseknek pontosan illeszkedniük kell: a közös sarokban a két szegmenshez kiszámolt csúcspozícióknak meg kell egyezniük. Különben a görbében lyukak jelennek meg (@res_holes).
 
 #figure(
-  image("images/1000_res_holes.png",width:99%),
-  caption: [1000 feblontás mellett a görbén belűl látható a háttér színe.]
+  image("images/1000_res_holes_zoomed.png",width:99%),
+  caption: [1000-es felbontás mellett a görbén belül látható a háttér színe.]
 ) <res_holes>
 
-A hibák kettő fő helyről jöhetnek elő, egyik az hogy maguk a kiszámolt csúcsok nem egyeznek meg. Másik az hogy a két szegmens két különböző ágra lép, például az egyik úgy veszi, hogy tompa szöggel dolgozunk a másik, hogy hegyes szöggel.
+A hibáknak két fő forrása van. Az egyik, hogy a két szegmens csúcsait ugyanabban az ágban számolom ki, de a kapott értékek eltérnek. A másik, hogy a két szegmenst különböző ágban dolgozom fel: például az egyik szegmensnél tompa, a másiknál hegyes szögként kezelem a sarkot.
 
-// TODO jobban bevezetni a tesztet, vagy előbb bevezetni a tesztet és utána említeni az első verziót
-Az első háromszögelés verziómbat, ami compute shadert haznált átültettem Juliába és megmértem, hogy mekkorák a különbségek az egymást követő szegmensek csúcsi között (@naive_triangulation). Ha mind a kettő ág az overlap esetre esik, akkor nem mérek különbséget, mert tudom, hogy akkor a sarkok különböznek. A teszt során egy 100 px hosszú szegmenst forgattam egy másik körül a [0,360] fokban,  720000 helyen kiértékelve.
+Az első változat matematikailag és geometriailag helyes: pontos számolással a sarok két oldalán ugyanazokat a csúcsokat adná, a hibák kizárólag a lebegőpontos számolásból erednek. A sarok csúcsait ugyanis két külön kódrészlettel számoltam ki, egyszer a szegmens végpontjaként, egyszer a következő szegmens kezdőpontjaként, lebegőpontos számolásnál pedig csak akkor kapok bitre azonos eredményt, ha ugyanazokon az operandusokon ugyanazokat a műveleteket végzem el. Az irányvektorok a két oldalon bitre azonosak, vagy csak előjelben térnek el, és mivel az előjelváltás pontos, a lebegőpontos összeadás és szorzás pedig kommutatív, a $cos alpha$ érték, a két szegmenshossz és a miter vektor is megegyezik. A két kódrészlet azonban több helyen matematikailag egyenértékű, de más operandusokból álló kifejezést használt: az overlap vizsgálatához a $bold(b)$ szögfelezőt az egyik oldalon az előző, a másikon a következő szegmens irányával szoroztam, a bevel $cos(alpha/2) = bold(r) dot bold(b)$ értékét a két oldalon két különböző szegmens normálisával számoltam, közel egyenes haladásnál ($|cos alpha| > 0.9999$) pedig a miter vektor helyett a két oldalon két különböző szegmens normálisát vettem eltolásnak. Az eltérést a közelítő `inversesqrt` függvény tovább növelte, pontos visszafordulásnál pedig a bevel képlete $0 dot infinity$ alakú lett, így NaN értékű csúcsot kaptam.
+
+A hibák méréséhez a háromszögelést átültettem Juliába, és egy tesztet készítettem, amely két szegmens közös sarkát vizsgálja. Egy 100 pixel hosszú szegmenst a közös végpontjuk körül forgattam körbe egy másik szegmenshez képest a $[0 degree, 360 degree]$ tartományban, 720 000 helyen kiértékelve. A $phi$ forgatási szögnél $phi = 0 degree$ az egyenes folytatás, $phi = 180 degree$ pedig a teljes visszafordulás. Minden szögnél a két szegmens sarokcsúcsait egymástól függetlenül, a shaderrel megegyező módon számoltam ki, és megmértem a távolságot azok között a csúcsok között, amelyeknek egybe kell esniük. Ezt a félvastagság 0,25 és 63,75 pixel közötti értékeire ismételtem meg. Ha mindkét szegmensnél az overlap esetet kapom, akkor nem mérek különbséget, mert ott a sarkok szándékosan különböznek.
+
+Először az első változatot mértem meg (@naive_triangulation). Miter csatlakozásnál ($phi < 90 degree$ és $phi > 270 degree$) a csúcsok az egyenes folytatás közvetlen környezetét kivéve pontosan egyeznek, a bevel tartományban ($90 degree < phi < 270 degree$) viszont mindenhol $10^(-7)$ és $10^(-5)$ pixel közötti rések jelennek meg, mert ott a $tan(alpha/4)$ értéket a két oldalon különböző skalárszorzatból kaptam. Ezek a rések még nem látszanak, a nagy, akár több pixeles rések viszont igen. Ezek ott jelennek meg, ahol a két szegmenst különböző ágban dolgozom fel: az overlap küszöbénél, ahol az egyik szegmensnél már overlapot, a másiknál még bevelt kapok, valamint az egyenes folytatás közelében, ahol a miter vektor helyett a szegmensek normálisát használtam. Teljes visszafordulásnál ($phi = 180 degree$) NaN vagy végtelen értékű csúcs is keletkezik.
 
 #figure(
   image("images/line_join_gap_sweep_naiv.png",width:100%),
-  caption: [Naív változata a háromszögelésnek, a miter csatlakozásoknál pontos, de a bevel csatlakozásoknál ki hibák elő jönnek. A jelentős hibák a Egyenes/Miter  és az overlap váltásnál jönnek elő. ]
+  caption: [A háromszögelés naiv változata. Miter csatlakozásnál a csúcsok egyeznek, bevel csatlakozásnál kis hibák jelennek meg. A jelentős hibák az egyenes és a miter eset, valamint az overlap eset közötti váltásnál jelennek meg.]
 ) <naive_triangulation>
 
-// TODO, javítások, kód vagy pseudó koddal
+A javított változatban (@improved_code) minden csúcsot a saját sarkának koordináta-rendszerében számolok ki, ahogy a háromszögelésnél leírtam. A sarok két oldalán így ugyanazzal a kóddal számolok, a kezdőpontnak és a végpontnak nincs külön kódrészlete. Emellett minden elágazási feltételt és minden eltolást csak olyan mennyiségekből számolok, amelyek a sarok két oldalán bitre azonosak, vagy csak előjelben térnek el: a $cos alpha$ értékből, a két szegmenshosszból és a miter vektorból.
+
+- *Overlap.* Az overlap vizsgálatát minden szögnél, elsőként végzem el, és a szögfelező helyett közvetlenül $cos alpha$-ból számolom:
+  $ h tan(alpha/2) = h sqrt((1 - cos alpha) / (1 + cos alpha)) > min(l_"be", l_"ki"). $
+  A két szegmenshossz a sarok két oldalán csak helyet cserél, a feltételben pedig mindkettővel összehasonlítom a $h tan(alpha/2)$ értéket, ezért a döntés mindkét szegmensnél azonos. Mivel a vizsgálat a tompa szögekre is kiterjed, a rövid szegmensek tompa szögű sarkát is overlapként kezelem, így a belső miter csúcs ott sem nyúlik túl a szegmens másik végén.
+- *Teljes visszafordulás.* A $cos alpha <= -0.9996$ feltételt ugyanebben a vizsgálatban, minden osztás előtt ellenőrzöm, ezért sosem osztok nullához közeli $1 + cos alpha$ értékkel, és nem keletkezik NaN vagy végtelen értékű csúcs.
+- *Egyenes és miter eset.* A kettő között nincs külön elágazás, és közelítő normálist sem használok: $cos alpha = 1$ esetén a miter képlete pontosan az egyenes esetet adja. A miter vektor a két oldalon csak előjelben különbözik, ezért a két szegmens miter csúcsa bitre azonos.
+- *Bevel.* A külső bevel csúcs $tan(alpha/4)$ értékét a félszögképletekkel közvetlenül $cos alpha$-ból számolom:
+  $ tan(alpha/4) = sin(alpha/2) / (1 + cos(alpha/2)) = sqrt((1 - cos alpha) \/ 2) / (1 + sqrt((1 + cos alpha) \/ 2)). $
+  Így a szögfelezőt nem kell normalizálnom, és a sarok két oldalán ugyanazt az értéket kapom. A belső oldal kiválasztásához a $bold(r)_"ki" dot bold(d)_"be"$ előjelét használom. Ezt csak hegyes szögnél és $cos alpha > -0.9996$ mellett számolom ki, ahol $|sin alpha|$ nagyságrendekkel nagyobb a kerekítési hibánál, így az előjele a két oldalon nem térhet el.
+
+#figure(
+```glsl
+bool InnerMiterOverlaps(float cosTurn, float lengthAB, float lengthCB, float halfWidth) {
+  if (cosTurn <= -0.9996) return true;
+  float l = halfWidth * sqrt((1.0 - cosTurn) / (1.0 + cosTurn)); // h * tan(α/2)
+  return l > lengthAB || l > lengthCB;
+}
+
+float cosTurn = dot(dirOut, dirIn);
+vec2 offset;
+if (InnerMiterOverlaps(cosTurn, nextLength, currentLength, halfWidth)) {
+  // overlap és görbe vég
+  offset = dirIn + sideSign * rightIn;
+} else if (cosTurn >= 0.0) {
+  // miter és egyenes eset
+  offset = sideSign * ((rightOut + rightIn) / (1.0 + cosTurn));
+} else {
+  bool innerOnRight = dot(rightOut, dirIn) < 0.0;
+  bool vertexOnRight = (vertexId == 0u) || (vertexId == 3u);
+  if (vertexId == 4u || (vertexOnRight != innerOnRight)) {
+    // külső bevel csúcs, tanHalf = tan(α/4)
+    float tanHalf = sqrt(0.5 - 0.5 * cosTurn) / (1.0 + sqrt(0.5 + 0.5 * cosTurn));
+    bool onNeighborEdge = vertexId >= 4u;
+    vec2 edgeNormal = onNeighborEdge ? rightOut : rightIn;
+    vec2 edgeDir = onNeighborEdge ? -dirOut : dirIn;
+    offset = (innerOnRight ? -edgeNormal : edgeNormal) + tanHalf * edgeDir;
+  } else {
+    // belső miter csúcs
+    vec2 miterRight = (rightOut + rightIn) / (1.0 + cosTurn);
+    offset = innerOnRight ? miterRight : -miterRight;
+  }
+}
+```,
+caption: [A javított háromszögelés eltolásszámítása.]
+) <improved_code>
+
+A javított változatnál a teszt során egyetlen szögnél és félvastagságnál sem mértem különbséget (@improved_triangulation): a két szegmenst mindenhol ugyanabban az ágban dolgozom fel, és ugyanazokat a csúcsokat kapom.
 
 #figure(
   image("images/line_join_gap_sweep_javitott.png",width:100%),
-  caption: [Javított változata a háromszögelésnek, itt mendenhol a két egymást követő szegmens ugyan arra az ágra meg és ugyan azt az értéket számolja ki.]
+  caption: [A háromszögelés javított változata: a két egymást követő szegmenst mindenhol ugyanabban az ágban dolgozom fel, és ugyanazokat a csúcsokat kapom.]
 ) <improved_triangulation>
 
 = Mintázat
 
 A Dotted és Patterned görbébél mintázatot is számolok. Viszont a kérdés az hogy hogyan adjam meg a mintázatot. Kettő fő irányba lehet elindulni a mintázatnál, az egyik hogy a minták távolsága képernyő koordináta rendszerben van. Azaz kettő egymást követő pont távolsága kamera távolságtól független. A másik lehetőség, hogy a minták távolsága világ koordináta rendszerben van, azaz két egymást követő minta távolsága, világ koordináta rendszerben független a kamera távolságátol.
 
-// A Dotted és Patterned görbéknél mintázatot is számolok, és a mintázatoknál két irányba tudok elmenni. Az egyik, hogy az egész mintázatot képernyőtérben számolom, azaz a minták távolságát pixelekben adom meg. Ennek a módszernek az az előnye, hogy akármilyen közel megy a kamera a görbéhez, a minták közötti távolság a képernyőn állandó marad, így a görbe nem tűnhet el két minta között. A problémája az, hogy kis kameramozgásnál is drasztikusan elmozdulhatnak a minták (@screen_space_pattern). Ennek az az oka, hogy az ívhosszat a görbe elejétől mérem: ha a görbe eleje a vetítés után kicsit elmozdul vagy megnyúlik, akkor a mintázat a görbe teljes hosszán eltolódik, és ez az eltolódás a görbe vége felé halmozódik.
+Mindkét esetben két dolgot kell tudnom a görbe minden fragmenséről: hol van a görbe mentén, és milyen messze van a görbe középvonalától. Ehhez a görbe mentén egy helyi koordináta-rendszert alakítok ki, amelynek egyik tengelye a görbe hossza mentén, a másik arra merőlegesen halad (@coordinate_system). A hossz menti koordinátát a görbe ívhosszával adom meg, vagyis azzal, hogy a fragmens a görbe elejétől a görbe mentén mérve milyen messze van. Mivel a görbét mintavételezem, az ívhosszat csak a mintavételi pontokban számolom ki (@arc_length), a szegmenseken belül pedig a helyi koordináta-rendszerből kapom meg.
 
-// TODO local coordinate system
-// TODO arc length
-// TODO screen length patterning (frac)
-// TODO world patterning
+A legegyszerűbb megoldás a képernyőtérbeli mintázat. Ha $s$ a fragmens pixelben mért, képernyőtérbeli ívhossza, $p$ a mintázat periódusa, vagyis egy minta és az utána következő rés együttes hossza pixelben, $a$ pedig a minta hossza, akkor a fragmens a mintán belül van, ha
+
+$ op("frac")(s / p) < a / p, $
+
+ahol $op("frac")(x) = x - floor(x)$ a szám törtrésze. Ehhez a pixel shaderben csak a fragmens ívhosszára van szükségem, a minták helyét nem kell előre kiszámolnom. Ennek a módszernek az az előnye, hogy akármilyen közel kerül a kamera a görbéhez, a minták közötti távolság a képernyőn állandó marad, így a görbe nem tűnhet el két minta között. A problémája az, hogy kis kameramozgásnál is drasztikusan elmozdulhatnak a minták (@screen_space_pattern). Ennek az az oka, hogy az ívhosszat a görbe elejétől mérem: ha a görbe eleje a vetítés után kicsit elmozdul vagy megnyúlik, akkor a mintázat a görbe teljes hosszán eltolódik, és ez az eltolódás a görbe vége felé halmozódik.
 
 #figure(
   image("images/overlay_50.png",width:90%),
@@ -570,7 +679,11 @@ A Dotted és Patterned görbébél mintázatot is számolok. Viszont a kérdés 
 
 Az utóbbi miatt egy másik megoldást implementáltam, ahol a minták távolságát világtérben adom meg. Így ahelyett, hogy a kamera mozgásával egyre több vagy kevesebb minta lenne a görbén, a minták összenyomódnak vagy széthúzódnak. Ennek a módszernek az a hátránya, hogy nem alkalmas olyan esetekre, amikor a kamera nagyon közel kerül a görbéhez, és éppen két minta közé esik. Abban az esetben sem ideális, ha nem akarok minden görbénél külön mintatávolságot megadni. Cserébe mozgás közben stabilabb a mintázat, azaz nem mozdulnak el a mintázatok drasztikusan mozgás közben.
 
-== Ívhosszak számolása
+A világtérbeli mintázatnál a minták középpontjait helyezem el világtérben: a $k$-adik középpont a görbe világtérbeli ívhossza mentén $k dot d$ távolságra van, ahol $d$ a mintatávolság. A mintát magát viszont képernyőtérben rajzolom ki. Minden középponthoz kiszámolom a képernyőtérbeli ívhosszát, a pixel shaderben pedig a fragmens képernyőtérbeli ívhosszát összevetem a két szomszédos középpontéval, és a közelebbi középpont köré egy pixelben megadott hosszúságú szakaszt rajzolok a görbe kupakjaival. Így a minták hossza és a vonal vastagsága a képernyőn állandó, csak a minták közötti távolság változik a kamera távolságával. Ha a kamera eltávolodik a görbétől, a középpontok annyira közel kerülhetnek egymáshoz, hogy a szomszédos minták összeérnének. Ilyenkor a mintát a kupakjaival együtt a két középpont távolságának 95%-ára nyomom össze, így a minták között mindig marad rés. A Dotted görbénél ugyanígy számolom a középpontokat, és mindegyikre egy pontot rajzolok.
+
+A fejezet további részében először az ívhosszak, majd a középpontok kiszámítását mutatom be, végül azt, hogyan alakítom ki a görbe koordináta-rendszerét úgy, hogy a mintázat a szegmensek határán se törjön meg.
+
+== Ívhosszak számolása <arc_length>
 
 Mivel a görbét mintavételezem, és törtvonallal közelítem, ezért elég minden mintavételi ponthoz kiszámolnom az ívhosszat. Ennek a feladatnak egy triviális megoldása, hogy sorban végigmegyek a szegmenseken, és összeadom a hosszukat. Mivel a lehető legtöbb munkát a GPU-n szeretném végezni, és a görbék felbontása változó, ezért más módszert kell használnom.
 
@@ -632,7 +745,7 @@ Ehhez görbénként csak három vektor hosszát kell kiszámolnom, amit a görb�
   caption: [A Bézier-görbe ívhosszát felülről becsüli a kontrollpoligon hossza]
 ) <upper_bound>
 
-== A görbe koordináta-rendszerének kialakítása
+== A görbe koordináta-rendszerének kialakítása <coordinate_system>
 
 Ahhoz, hogy mintát tudjak végighúzni a görbén, egy koordináta-rendszert kell kialakítanom a görbe mentén.
 Először a szegmensenkénti koordináta-rendszerekre van szükségem, hogy a görbe csúcsait le tudjam kerekíteni. Ebben az $Y$ koordináta a görbe hossza mentén, az $X$ koordináta pedig a görbére merőlegesen, a görbe szélessége mentén változik.
