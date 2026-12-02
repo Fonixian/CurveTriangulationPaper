@@ -5,7 +5,7 @@
   title : "Általános célú mintázott térbeli Bézier-görbék masszívan párhuzamos megjelenítése",
   authors: ( (name: "Hallgató Hanga", course: "Programtervező informatikus BSc"),),
   supervisors :( (name:"Dr. Témavezető Tamás", role : "Egyetemi adjunktus"), ),
-  department : "Témavezetőm Tanszéke",
+  department : "Algoritmusok és Alkalmazásaik Tanszék",
   date : 2026,
   city : "Budapest"
 ) = {
@@ -146,7 +146,7 @@
     course: "Programtervező informatikus MSc"
   ),),
   supervisors : ((
-    name:"Bálint Csaba",
+    name:"Dr. Bálint Csaba",
     role : "Egyetemi adjunktus"
   ),)
 )
@@ -168,7 +168,25 @@ Dolgozatomban egy általános célú módszert mutatok be térbeli Bézier-görb
 
 = Bevezetés <intro>
 
-A dolgozatban másod- és harmadfokú térbeli Bézier-görbék megjelenítésével foglalkozom, pixelben megadott vonalvastagsággal, úgy, hogy a kamera mozoghat, a görbék pedig képkockáról képkockára változhatnak. Először összefoglalom a Bézier-görbék tulajdonságait, majd bemutatom a megjelenítésükre eddig használt módszereket.
+A dolgozatomban másod- és harmadfokú Bézier-görbék valós idejű megjelenítésére mutatok be egy módszert. A célom az, hogy
+- a görbéket három dimenzióban is megadhassam;
+- a görbék vastagok legyenek, és a vastagságukat pixelben, a kamera távolságától függetlenül adhassam meg;
+- az egyszerű szaggatásnál bonyolultabb mintázatokat is megjeleníthessek;
+- a mintázat több, egymáshoz kapcsolódó görbén is folytonosan haladjon át;
+- a mintázat stabil legyen, azaz kis kameramozgásnál a minták is csak kicsit mozduljanak el;
+- átlátszó görbéket is megjeleníthessek;
+- a számítások minél nagyobb részét a GPU-n végezzem.
+
+Ezek a célok nem függetlenek egymástól, egyesek ütköznek is. Ha a vonalvastagságot és a minták hosszát a képernyőn rögzítem, felmerül a kérdés, mi történjen a mintázattal, amikor a kamera közelít a görbéhez, vagy távolodik tőle. Vastag, háromdimenziós görbénél pedig az a kérdés, hogyan érhetem el, hogy átlátszó görbénél is minimálisak legyenek a hibák. A folytonos mintázathoz minden pontról tudnom kell, milyen messze van a görbe elejétől. Ez az érték az összes korábbi pontból adódik, ezért nehezebb párhuzamosan kiszámolni, mint magukat a görbepontokat.
+
+A fejezet további részében röviden bemutatom a Bézier-görbéket és a megjelenítésükre jelenleg használt módszereket. Ezután a görbék geometriájának előállítását, majd a mintázatok kiszámítását ismertetem, és megmutatom, hogyan kapcsolom össze a görbéket egyetlen folytonos vonallá. Végül a szélső eseteket és a méréseim eredményeit mutatom be.
+
+
+// Bevezető dolgozat szerkezete, cél (vastag görbe, GPU, mintázatok, folytonos viselkedés (flicker free), 3d, átlászóság, harmadfokú bézier)
+
+
+// (Régi) A dolgozatban másod- és harmadfokú térbeli Bézier-görbék megjelenítésével foglalkozom, pixelben megadott vonalvastagsággal, úgy, hogy a kamera mozoghat, a görbék pedig képkockáról képkockára változhatnak. Először összefoglalom a Bézier-görbék tulajdonságait, majd bemutatom a megjelenítésükre eddig használt módszereket.
+
 
 == Bézier-görbék
 // https://onlinelibrary.wiley.com/doi/10.1155/2013/171392
@@ -240,11 +258,11 @@ QuadraticToCubic(P0, P1, P2) {
 
 Háromdimenziós görbék megjelenítésére több módszert vizsgáltam meg, ezeket három kategóriába sorolom: vonalprimitívre, vektorgrafikára és generált geometriára épülő módszerekre. Mindegyiknél azt vizsgálom, hogy
 - a vastagság független-e a távolságtól, azaz megadhatom-e pixelekben;
-- változtatható-e a vastagság;
+- változtatható-e a vastagság azaz megjeleníthetek különböző vastagságú görbéket;
 - támogatja-e a mintázatokat, azaz meg tudok-e jeleníteni szaggatott vagy pontozott görbét is;
 - használható-e térben, azaz nemcsak egy síkban adhatom-e meg a görbét;
 - API-agnosztikus-e, azaz független-e a használt grafikus API-tól.
-Más szempontok is vannak, például a színek és az átlátszóság kezelése, az élsimítás és a teljesítmény, de ezekre csak néhány helyen térek ki ebben a fejezetben.
+/*lehet nem kell*/Más szempontok is vannak, például a színek és az átlátszóság kezelése, az élsimítás és a teljesítmény, de ezekre csak néhány helyen térek ki ebben a fejezetben.
 
 === Vonalprimitíven alapuló módszerek
 
@@ -261,7 +279,7 @@ Vonalprimitívekkel egyenes szakaszok rajzolhatók ki, ilyen primitív például
 #figure(
   table(
     columns: 2,
-    [Algoritmus], [Implementált],
+    [Algoritmus], [Támogatott],
     [bresenhamLines], [Igen],
     [rectangularLines], [Nem],
     [smoothLines], [Nem],
@@ -308,13 +326,13 @@ Az ábrán (@vs_segment_curve) az is látszik, hogy a szaggatások a görbületn
 
 === Vektorgrafika
 
-Több interfész létezik GPU-val gyorsított vektorgrafikára, így Bézier-görbék megjelenítésére is, például az OpenVG és az NV_path_rendering. Ezekkel SVG-útvonalak jeleníthetők meg, így az SVG-útvonalak teljes eszköztára használható. Az SVG-ben a `stroke-dasharray` attribútummal szaggatott vagy pontozott vonal adható meg: a `16 10` értékkel például 16 egység hosszú szakaszokat és 10 egység hosszú réseket kapunk, a `0 10` értékkel pedig kerek vonalvégek (`stroke-linecap="round"`) mellett pontokat. Egyetlen útvonalba több Bézier-görbe is felfűzhető (`C` és `S` parancsok), és a mintázat ilyenkor az útvonal ívhossza mentén az illesztéseknél is folyamatos marad.
+Több API is létezik GPU-val gyorsított vektorgrafikára, így Bézier-görbék megjelenítésére is, például az OpenVG és az NV_path_rendering. Ezekkel SVG-útvonalak jeleníthetők meg, így az SVG-útvonalak teljes eszköztára használható. Az SVG-ben a `stroke-dasharray` attribútummal szaggatott vagy pontozott vonal adható meg: a `16 10` értékkel például 16 egység hosszú szakaszokat és 10 egység hosszú réseket kapunk, a `0 10` értékkel pedig kerek vonalvégek (`stroke-linecap="round"`) mellett pontokat. Egyetlen útvonalba több Bézier-görbe is felfűzhető (`C` és `S` parancsok), és a mintázat ilyenkor az útvonal ívhossza mentén az illesztéseknél is folyamatos marad.
 
-Hátrányuk, hogy csak kétdimenziós megjelenítésre alkalmasak. Ez megkerülhető úgy, hogy a CPU-n kiszámoljuk a kontrollpontok képernyőkoordinátáit, Bézier-görbéknél azonban ez nem elég. A Bézier-görbék ugyan affin invariánsak, a 3D-s alkalmazásokban használt perspektív vetítés viszont nem affin transzformáció. Vetítés után racionális Bézier-görbét kapunk, amely ezekkel az interfészekkel nem jeleníthető meg. Ezért két lehetőség marad: a görbét pontok sorozataként adjuk meg, vagy a de Casteljau-algoritmussal addig osztjuk kisebb Bézier-görbékre, amíg a hiba elég kicsi nem lesz. Mindkét megoldás sok CPU-időt igényel, mert minden képkockában újra kell számolni.
+Hátrányuk, hogy csak kétdimenziós megjelenítésre alkalmasak. Ez megkerülhető úgy, hogy a CPU-n kiszámoljuk a kontrollpontok képernyőkoordinátáit, Bézier-görbéknél azonban ez nem elég. A Bézier-görbék ugyan affin invariánsak, a 3D-s alkalmazásokban használt perspektív vetítés viszont nem affin transzformáció. Vetítés után racionális Bézier-görbét kapunk, amely ezekkel az API-kkal nem jeleníthető meg. Ezért két lehetőség marad: a görbét pontok sorozataként adjuk meg, vagy a de Casteljau-algoritmussal addig osztjuk kisebb Bézier-görbékre, amíg a hiba elég kicsi nem lesz. Mindkét megoldás sok CPU-időt igényel, mert minden képkockában újra kell számolni.
 
-Emellett ezek az interfészek az ábra elemeit festőalgoritmussal rajzolják ki, a megadás sorrendjében, ezért nem használnak mélységet, és nem kezelik azt az esetet, amikor két görbe felváltva takarja egymást (@spiral). Az NV_path_rendering támogatja ugyan a mélységet, de ez csak az ábra síkjának mélységére vonatkozik, a benne lévő elemekére nem.
+Emellett ezekkel az API-kkal az ábra elemei festőalgoritmussal, a megadás sorrendjében kerülnek a képre, ezért mélységet nem használhatunk, és azt az esetet sem tudjuk kezelni, amikor két görbe felváltva takarja egymást (@spiral). Az NV_path_rendering-gel ugyan megadhatunk mélységet, de ez csak az ábra síkjának mélységére vonatkozik, a benne lévő elemekére nem.
 
-További probléma, hogy ezek az interfészek változó geometria megjelenítésére nem alkalmasak. Affin transzformációk, például forgatás és eltolás, minimális költséggel alkalmazhatók az ábrára, a kontrollpontok módosítása viszont jelentős költséggel jár.
+További probléma, hogy ezek az API-k változó geometria megjelenítésére nem alkalmasak. Affin transzformációk, például forgatás és eltolás, minimális költséggel alkalmazhatók az ábrára, a kontrollpontok módosítása viszont jelentős költséggel jár.
 
 #figure(
   image("images/spiral.png",width:30%),
@@ -333,7 +351,7 @@ További probléma, hogy ezek az interfészek változó geometria megjelenítés
 
 === Generált geometria
 
-Mivel a grafikus API-k vonalprimitívei nem elegendők vastag görbék megjelenítésére, a görbe geometriáját magunknak kell előállítanunk, erre pedig több módszer is létezik. Ezeket két csoportba sorolom: az egyik a geometriával a lehető legpontosabban közelíti a görbe alakját, a másik csak durván közelíti, és a végleges alakot a pixel shaderben, fragmensek eldobásával alakítja ki.
+Mivel a grafikus API-k vonalprimitívei nem elegendők vastag görbék megjelenítésére, a görbe geometriáját magunknak kell előállítanunk, erre pedig több módszer is létezik. Ezeket két csoportba sorolom: az egyik a geometriával a lehető legpontosabban közelíti a görbe alakját, a másik csak nagyából közelíti, és a végleges alakot a pixel shaderben, fragmensek eldobásával alakítja ki.
 
 Az egyik legegyszerűbb módszer a geometria shader használata: a bejövő görbe két szomszédos pontjából egy négyszöget állítunk elő, majd a pixel shaderben lekerekítjük a sarkokat. Geometria shader helyett elég csak vertex shadert használni, például az API-k instanced rajzolási parancsaival, ahol "ugyanazt" a négyszöget rajzoljuk ki különböző eltolásokkal.
 
@@ -368,20 +386,20 @@ A módszereket a fejezet elején felsorolt szempontok szerint a táblázat fogla
       table.header(
         [*Szempont*], [*Vonalprimitív*], [*Vektorgrafika*], [*Generált geometria*],
       ),
-      [Pixelben megadható, távolságtól független vastagság],
-      [Igen. A vonalvastagság képernyőtérben értendő, nem függ a kamera távolságától.],
-      [Igen, ha az útvonalnak már a vetített pontokat adjuk át.],
-      [Igen. A geometria képernyőtérben készül.],
+      [Pixelben megadható vastagság],
+      [Igen, a raszterizáció képernyőtérben működik.],
+      [Igen, ha a görbéket már a vetített pontjaikkal adjuk meg.],
+      [Igen, a geometria képernyőtérben készül el.],
 
       [Változtatható vastagság],
-      [Nem. Az 1 pixelnél nagyobb vastagság nem biztosított, DX11-ben pedig egyáltalán nem állítható.],
-      [Igen.],
-      [Igen.],
+      [Nem, mert az egy pixelnél nagyobb vonalvastagság nem garantált.],
+      [Igen, az útvonalak szélessége megadható.],
+      [Igen, attól függ, hogy milyen messzire toljuk el a csúcsokat a középvonaltól.],
 
       [Mintázatok],
-      [API-függő: beépítve csak a `glLineStipple` és a `VK_KHR_line_rasterization` támogatja, egyébként saját shaderekkel valósítható meg. Csak különböző szaggatásokat támogat.],
-      [Igen. Az SVG teljes eszköztárát használhatom (`stroke-dasharray`, vonalvégek), és a mintázat az illesztéseknél is folytonos.],
-      [Igen, ha kiszámolom az ívhosszakat. Hogy milyen mintázatokat támogat, az az implementációtól függ.],
+      [Részben. Beépítve csak a `glLineStipple` és a `VK_KHR_line_rasterization` támogatja, és csak különböző szaggatásokat.],
+      [Igen, minden, ami SVG-vel leírható.],
+      [Igen, és a szaggatásnál bonyolultabb mintázatok is megvalósíthatók.],
 
       [Térbeli görbék],
       [Igen.],
@@ -709,6 +727,8 @@ Az összeg exkluzív, vagyis a görbe első pontjában az ívhossz nulla. A szá
 
 == Mintázatok kiszámolása
 
+// TODO miért kellet prefix sum atomic helyett
+
 A minták középpontjai a világtérbeli ívhossz mentén egyenletesen helyezkednek el: a $k$-adik minta középpontja az $s = k dot d$ ívhossznál van, ahol $d$ a mintatávolság. Összekapcsolt görbéknél az ívhossz a görbék között folytatódik, ezért a mintázat is folytonos marad az illesztéseknél. Egy görbe azokat a középpontokat kapja meg, amelyek a görbe első és utolsó pontjának ívhossza közé esnek. Ha
 
 $ N(s) = cases(floor(s \/ d) + 1 & "ha" s > 0, 0 & "különben,") $
@@ -882,10 +902,127 @@ A csatlakozásoknál a mintázat folytonosságát ugyanaz a nyírás biztosítja
 
 = Eredmények
 
+A teljesítményt három esetben mértem: 50~000 görbét 16 mintavételi ponttal, 25~000 görbét 32 mintavételi ponttal, valamint ugyanezt a 25~000 görbét nulla vonalvastagsággal, amely a pixel shader terhelését a lehető legkisebbre csökkenti. Az első két esetben a mintavételi pontok száma azonos (800~000), így azt is látni, hogyan hat a futásidőre a görbék számának és a görbénkénti felbontásnak az aránya. A vonalvastagság 20 pixel, a szaggatás hossza 80 pixel, a szaggatások közötti távolság 0,35 egység volt, és minden görbe teljes egészében a képernyőn volt (@measurement_example).
+
+#figure(
+  image("images/measurement_example.png", width: 80%),
+  caption: [50~000 mintázott görbe, ahol minden görbe teljes egészében látható.]
+) <measurement_example>
+
+A Patterned és a Solid görbéket négy, a Dotted görbéket két változatban mértem, mert a Dotted görbe vertex shadere nem a mintavételi pontokat olvassa. Az alapváltozatban a görbék felbontása tetszőleges, ezért a shaderek egy táblázatból keresik ki, melyik görbéhez tartozik egy mintavételi pont. A rögzített felbontású változatban minden görbe 32 pontból áll, így a görbe sorszáma és a paraméter közvetlenül a pont indexéből adódik. Az újrahasznált pozíciós változatban a vertex shader nem értékeli ki újra a görbét, hanem az első lépésben kiszámolt pozíciókat olvassa ki. A negyedik változat a kettő kombinációja.
+
+A mért lépések a következők. A szegmenshossz lépés kiértékeli a görbét a mintavételi pontokban, és kiszámolja a szomszédos pontok közötti szegmensek hosszát. A segmented scan ezekből görbénként összegzi az ívhosszat (@arc_length). A mintázat lépés meghatározza a mintázatelemek, illetve a pontok helyét a görbén, a rajzolás pedig a geometria előállítását és a raszterizálást jelenti. A Solid görbéknél nincs ívhossz és mintázat, ott az újrahasznált pozíciós változatokban az első lépés csak a mintavételi pontok pozícióit számolja ki (@meres_patterned, @meres_dotted, @meres_solid).
+
+#figure(
+  table(
+    columns: 5,
+    align: (left + horizon,) + (right + horizon,) * 4,
+    table.header(
+      [*Lépés*], [*Alap*], [*Rögzített* \ *felbontás*], [*Újrahasznált* \ *pozíciók*], [*Mindkettő*],
+    ),
+    table.cell(colspan: 5, align: left)[_50~000 görbe, 16 mintavételi pont_],
+    [Szegmenshossz], [0,487], [—], [0,488], [—],
+    [Segmented scan], [0,161], [—], [0,161], [—],
+    [Mintázat], [0,167], [—], [0,163], [—],
+    [Rajzolás], [5,275], [—], [5,084], [—],
+    [*Összesen*], [*6,090*], [—], [*5,896*], [—],
+    table.cell(colspan: 5, align: left)[_25~000 görbe, 32 mintavételi pont_],
+    [Szegmenshossz], [0,381], [0,125], [0,380], [0,178],
+    [Segmented scan], [0,160], [0,152], [0,158], [0,152],
+    [Mintázat], [0,108], [0,081], [0,108], [0,081],
+    [Rajzolás], [4,215], [4,160], [4,036], [3,947],
+    [*Összesen*], [*4,864*], [*4,518*], [*4,682*], [*4,358*],
+    table.cell(colspan: 5, align: left)[_25~000 görbe, 32 mintavételi pont, 0 pixel vastagság_],
+    [Szegmenshossz], [0,381], [0,125], [0,380], [0,178],
+    [Segmented scan], [0,160], [0,152], [0,158], [0,152],
+    [Mintázat], [0,108], [0,081], [0,108], [0,081],
+    [Rajzolás], [2,640], [2,154], [2,546], [1,899],
+    [*Összesen*], [*3,289*], [*2,512*], [*3,192*], [*2,310*],
+  ),
+  caption: [A Patterned görbék lépéseinek GPU-ideje ms-ban.]
+) <meres_patterned>
+
+#figure(
+  table(
+    columns: 3,
+    align: (left + horizon,) + (right + horizon,) * 2,
+    table.header(
+      [*Lépés*], [*Alap*], [*Rögzített* \ *felbontás*],
+    ),
+    table.cell(colspan: 3, align: left)[_50~000 görbe, 16 mintavételi pont_],
+    [Szegmenshossz], [0,486], [—],
+    [Segmented scan], [0,113], [—],
+    [Mintázat], [0,119], [—],
+    [Rajzolás], [1,574], [—],
+    [*Összesen*], [*2,292*], [—],
+    table.cell(colspan: 3, align: left)[_25~000 görbe, 32 mintavételi pont_],
+    [Szegmenshossz], [0,377], [0,108],
+    [Segmented scan], [0,113], [0,106],
+    [Mintázat], [0,068], [0,070],
+    [Rajzolás], [0,908], [0,906],
+    [*Összesen*], [*1,466*], [*1,190*],
+    table.cell(colspan: 3, align: left)[_25~000 görbe, 32 mintavételi pont, 0 pixel vastagság_],
+    [Szegmenshossz], [0,377], [0,108],
+    [Segmented scan], [0,113], [0,106],
+    [Mintázat], [0,068], [0,070],
+    [Rajzolás], [0,278], [0,264],
+    [*Összesen*], [*0,836*], [*0,548*],
+  ),
+  caption: [A Dotted görbék lépéseinek GPU-ideje ms-ban.]
+) <meres_dotted>
+
+#figure(
+  table(
+    columns: 5,
+    align: (left + horizon,) + (right + horizon,) * 4,
+    table.header(
+      [*Lépés*], [*Alap*], [*Rögzített* \ *felbontás*], [*Újrahasznált* \ *pozíciók*], [*Mindkettő*],
+    ),
+    table.cell(colspan: 5, align: left)[_50~000 görbe, 16 mintavételi pont_],
+    [Pozíciók], [—], [—], [0,485], [—],
+    [Rajzolás], [2,308], [—], [2,265], [—],
+    [*Összesen*], [*2,308*], [—], [*2,750*], [—],
+    table.cell(colspan: 5, align: left)[_25~000 görbe, 32 mintavételi pont_],
+    [Pozíciók], [—], [—], [0,380], [0,153],
+    [Rajzolás], [2,130], [2,120], [2,116], [2,293],
+    [*Összesen*], [*2,130*], [*2,120*], [*2,496*], [*2,446*],
+    table.cell(colspan: 5, align: left)[_25~000 görbe, 32 mintavételi pont, 0 pixel vastagság_],
+    [Pozíciók], [—], [—], [0,380], [0,153],
+    [Rajzolás], [1,755], [0,998], [1,438], [1,345],
+    [*Összesen*], [*1,755*], [*0,998*], [*1,818*], [*1,498*],
+  ),
+  caption: [A Solid görbék lépéseinek GPU-ideje ms-ban. Az alap és a rögzített felbontású változatban nincs pozíciószámító lépés, ott a vertex shader értékeli ki a görbét.]
+) <meres_solid>
+
+A mérések alapján a módszer hatékonyabb, ha ugyanannyi mintavételi pont kevesebb, de nagyobb felbontású görbén oszlik el: 25~000 görbe 32 ponttal mindhárom görbetípusnál gyorsabban jelenik meg, mint 50~000 görbe 16 ponttal. A pozíciók előre kiszámítása csak akkor éri meg, ha azokat az ívhosszakhoz amúgy is ki kell számolni, ahogy a Patterned görbéknél. A Solid görbéknél a külön lépés lassabb, mint ha a vertex shader újra kiértékelné a görbét, pedig így ugyanazt a pontot többször is kiszámolja.
 
 == Szélső esetek
 
+A görbék a legtöbb esetben helyesen jelennek meg, néhány szélső esetben azonban hibák is előfordulnak. Ha a görbe közel párhuzamos a kamera nézési irányával, a nem szimmetrikus mintázat kifordulhat (@assym). Ennek az az oka, hogy a mintázat iránya attól függ, merre halad a görbe a képernyőn (@assym2).
 
+#figure(
+  image("images/assym.png", width: 55%),
+  caption: [Ha a mintázat a piros és a zöld oldal által meghatározott iránytól függ, a kamerával közel párhuzamos görbénél kifordulhat.]
+) <assym>
+
+#figure(
+  image("images/swap_combined.png", width: 55%),
+  caption: [Ugyanaz a görbe két szögből nézve. A kamera mindkét esetben a lekerekített véghez van közelebb, de a bal oldali képen jobbrább, a jobb oldalin balrább áll.]
+) <assym2>
+
+Átlátszó görbéknél egy másik hiba is megjelenhet. Az overlap eset háromszögelése nem teljesen átfedésmentes, ezért egyes pixelekre kétszer kerül rá a görbe színe (@alphaProb). Ez főleg a vastag, sok helyen kiértékelt görbéknél látszik.
+
+#figure(
+  image("images/alpha_problem.png", width: 50%),
+  caption: [A görbe nagyjából párhuzamos a kamerával, ezért több mintavételi pontja közel egybeesik a képernyőn, és megjelennek az overlap esetek.]
+) <alphaProb>
+
+Mivel a sarkoknál a mintázatot nyírással torzítom, kevés mintavételi pontnál és hegyes szögeknél a mintázat erősen eltorzulhat (@low_res_pattern). Ezen javítani lehet, ha egy megadott szögnél élesebb sarkoknál a mintázatot újrakezdjük, ahogy Rougier is teszi @rougier-polylines.
+
+#figure(
+  image("images/pattern_combined.png", width: 50%),
+  caption: [Ugyanaz a szaggatott görbe 64, 8 és 4 mintavételi ponttal kiértékelve.]
+) <low_res_pattern>
 
 = Összefoglalás
 

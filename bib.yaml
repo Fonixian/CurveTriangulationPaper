@@ -41,3 +41,16 @@ terrell-instanced-lines:
     url:
         value: https://web.archive.org/web/20261107163056/https://wwwtyro.net/2021/10/01/instanced-lines-part-2.html
         date: 2026-11-07
+
+rougier-polylines:
+    type: Article
+    title: Shader-Based Antialiased, Dashed, Stroked Polylines
+    author: "Rougier, Nicolas P."
+    date: 2013
+    page-range: 105-121
+    url: http://jcgt.org/published/0002/02/08/
+    parent:
+        type: Periodical
+        title: Journal of Computer Graphics Techniques (JCGT)
+        volume: 2
+        issue: 2
