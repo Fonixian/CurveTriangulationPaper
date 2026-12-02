@@ -1026,6 +1026,12 @@ Mivel a sarkoknál a mintázatot nyírással torzítom, kevés mintavételi pont
 
 = Összefoglalás
 
+Dolgozatomban egy módszert mutattam be másod- és harmadfokú, térbeli Bézier-görbék valós idejű megjelenítésére. A görbék vastagsága pixelben adható meg, a kamera távolságától függetlenül, és a görbéken folytonos, szaggatott vagy pontozott mintázat is megjeleníthető. A módszer csak olyan eszközöket használ, amelyek minden modern grafikus kártyán elérhetők, és a számítások nagy részét a GPU végzi, így a kamera és a görbék is szabadon változhatnak képkockáról képkockára.
+
+A görbéket rögzített számú mintavételi pontban értékelem ki, ezért minden pont és minden szegmens a többitől függetlenül dolgozható fel. A geometriát a vertex shader állítja elő a szegmensek négy szomszédos pontjából, a vetítés előtt levágott, képernyőtérbe vetített pontokkal. A háromszögelés a csatlakozások szögétől függően miter, bevel vagy overlap esetet választ, és úgy számolja ki a csúcsokat, hogy a szomszédos szegmensek sarkai kerekítési hiba nélkül illeszkedjenek. A vonal végeit, a csatlakozásokat és a mintázatot a pixel shader a szegmens saját koordináta-rendszerében, előjeles távolságfüggvénnyel alakítja ki. A mintázathoz szükséges világ- és képernyőtérbeli ívhosszat szegmentált prefix sum számolja ki, a minták középpontjait pedig szintén a GPU helyezi el. A sarkoknál a mintázatot nyírással igazítom egymáshoz, így az nem törik meg a szegmensek határán. A görbék láncba is kapcsolhatók, így spline-ok is egyetlen folytonos vonalként jeleníthetők meg, közös mintázattal és kupakokkal csak a lánc két végén.
+
+A mérések alapján a módszer nagy számú görbe megjelenítésére is alkalmas: 50~000 mozgó, mintázott görbe megjelenítése a GPU-n néhány milliszekundum alatt történik meg. A futásidő elsősorban a mintavételi pontok számától és a lefedett pixelektől függ, és ugyanannyi mintavételi pont mellett a kevesebb, de nagyobb felbontású görbe gyorsabb. A módszernek vannak korlátai is: a kamerával közel párhuzamos görbéknél a nem szimmetrikus mintázat kifordulhat, átlátszó görbéknél az overlap esetben egyes pixelekre kétszer kerül szín, kevés mintavételi pontnál pedig a sarkoknál a mintázat eltorzulhat. A módszer további fejlesztési lehetőségeit a következő fejezetben mutatom be.
+
 = Fejlesztési lehetőségek
 
 // TOOD szétszórni többi fejezetbe
@@ -1155,4 +1161,6 @@ A projekt a CAE Hungary Kft. és a Pázmány-Eötvös Természettudományi Infor
 
 == Rezümé
 
-#lorem(40)
+A számítógépes grafika számos területén, például tervezőprogramokban, adatvizualizáció során és játékokban, gyakran kell két- és háromdimenziós görbéket megjelenítenünk. Valós idejű alkalmazásokban a görbék paraméterei és a kamera helyzete folyamatosan változhat, a görbéktől pedig sokszor nemcsak egyszínű megjelenést, hanem szaggatott vagy pontozott mintázatot is elvárunk. A grafikus API-k által nyújtott vonalprimitívek erre nem adnak megfelelő eszközt, mert a viselkedésük API-nként és driverenként is eltérhet. A meglévő platformfüggetlen algoritmusok pedig vagy csak bizonyos görbéket támogatnak, vagy nem elég gyorsak.
+
+Dolgozatomban egy általános célú módszert mutatok be térbeli Bézier-görbék valós idejű megjelenítésére. A görbéken mintázat is megjeleníthető, a vonalvastagság változtatható, és a kamerától függetlenül, képernyőtérben adható meg. A bemutatott módszer csak olyan eszközökre épül, amelyek minden modern grafikus kártyán elérhetők. A számítások nagy részét, például az ívhossz kiszámítását és a geometria előállítását, a GPU végzi, mivel feltételezem, hogy a kamera és a görbék képkockáról képkockára változnak. A CPU feladata mindössze a GPU-memória lefoglalása, az adatok feltöltése és a shaderek meghívása, így a megjelenítés hatékony: 50 000 mozgó, mintázott, 7 pixel vastag görbe megjelenítése 0,26 ms CPU- és 4,7 ms GPU-időt igényel. A CPU-idő a GPU-ra történő feltöltés idejével arányos. A méréseket NVIDIA GeForce GTX 1060 videokártyán és AMD Ryzen 5 5500 processzoron végeztem.
