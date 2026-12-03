@@ -375,7 +375,7 @@ Emellett görbéknél az élsimításhoz is gyakran alpha blendinget használnak
 A meglévő módszerek közül a vonalprimitíveken alapulók a legegyszerűbbek, de a felhasználhatóságuk nagyon korlátozott, és driverfüggők is. Az SVG-raszterizáción alapuló módszerek jó minőségű képet állítanak elő, de nem három dimenzióra tervezték őket.
 A görbe háromszögelésén alapuló módszerek a háromdimenziós görbéket is kezelik, egyszerűbb változataik viszont nem kezelik jól az alpha blendinget.
 
-A módszereket a fejezet elején felsorolt szempontok szerint a táblázat foglalja össze (@methods_table).
+A módszereket az alfejezet elején felsorolt szempontok szerint a táblázat foglalja össze (@methods_table).
 
 #page(flipped: true)[
   #figure(
@@ -392,26 +392,26 @@ A módszereket a fejezet elején felsorolt szempontok szerint a táblázat fogla
       [Igen, a geometria képernyőtérben készül el.],
 
       [Változtatható vastagság],
-      [Nem, mert az egy pixelnél nagyobb vonalvastagság nem garantált.],
+      [Nem garantált, az egy pixelnél vastagabb vonal támogatása API-tól és eszköztől függ.],
       [Igen, az útvonalak szélessége megadható.],
-      [Igen, attól függ, hogy milyen messzire toljuk el a csúcsokat a középvonaltól.],
+      [Igen, a vastagságot az szabja meg, hogy a csúcsokat milyen messzire toljuk el a középvonaltól.],
 
       [Mintázatok],
-      [Részben. Beépítve csak a `glLineStipple` és a `VK_KHR_line_rasterization` támogatja, és csak különböző szaggatásokat.],
+      [Részben. Csak egyszerű szaggatás adható meg, és a görbületeknél a szaggatások rossz irányba állnak.],
       [Igen, minden, ami SVG-vel leírható.],
-      [Igen, és a szaggatásnál bonyolultabb mintázatok is megvalósíthatók.],
+      [Megvalósítható, de a vizsgált megoldások nem kezelik.],
 
       [Térbeli görbék],
-      [Igen.],
-      [Nem. Csak síkbeli ábrát rajzol, térbeli görbénél minden képkockában a CPU-n kellene vetíteni a görbét.],
-      [Igen.],
+      [Igen, a pontok térben is megadhatók.],
+      [Nem, csak síkbeli ábrát rajzol. Térbeli görbénél minden képkockában a CPU-n kellene vetíteni a görbét, és a vetített görbe már nem Bézier-görbe.],
+      [Igen, a térbeli pontokat a GPU-n vetítjük a képernyőre, és a geometriát ott állítjuk elő.],
 
       [API-agnosztikus],
-      [Nem. A vastag vonal és a beépített mintázat támogatása API-tól és eszköztől függ.],
-      [Nem. Az NV\_path\_rendering NVIDIA-specifikus OpenGL-bővítmény.],
-      [Igen. Csak a grafikus API-k közös funkcióit használja.],
+      [Nem, a vastag vonal és a beépített mintázat támogatása API-tól és eszköztől függ.],
+      [Nem, az NV\_path\_rendering NVIDIA-specifikus OpenGL-bővítmény, az OpenVG pedig önálló API.],
+      [Igen, csak a grafikus API-k közös funkcióit használja.],
     ),
-    caption: [A jelenlegi módszerek összehasonlítása a fejezet elején felsorolt szempontok szerint.],
+    caption: [Módszerek összehasonlítása az alfejezet elején felsorolt szempontok szerint.],
   ) <methods_table>
 ]
 
@@ -431,7 +431,12 @@ A módszereket a fejezet elején felsorolt szempontok szerint a táblázat fogla
 //- http://artgrammer.blogspot.com/2011/07/drawing-polylines-by-tessellation.html
 //- Előző munkám
 
-A fentiek alapján a generált geometriát használó módszert valósítom meg. Az átlátszóság helyes kezeléséhez olyan háromszögelésre van szükség, amely minimalizálja a szegmensek átfedését, emellett a módszernek mintázatokat is támogatnia kell. Nem én vagyok az első, aki pontosabb háromszögeléssel közelíti a görbét. A Dear ImGui könyvtár a CPU-n számolja ki a törtvonal háromszögelését, mintázatokkal azonban nem foglalkozik @imgui-polyline. Rye Terrell a GPU-n végzi el a számításokat, de ő sem kezel mintázatot, és olyan szélső eseteket sem, mint amikor a szegmensek által bezárt szög nagyon kicsi, és a miter csúcs a végtelenbe tart @terrell-instanced-lines.
+A fentiek alapján a generált geometriát használó módszert valósítom meg. Az átlátszóság helyes kezeléséhez olyan háromszögelésre van szükség, amely minimalizálja a szegmensek átfedését, emellett a módszernek mintázatokat is támogatnia kell. Nem én vagyok az első, aki pontosabb háromszögeléssel közelíti a görbét. A Dear ImGui könyvtár a CPU-n számolja ki a törtvonal háromszögelését, mintázatokkal azonban nem foglalkozik @imgui-polyline. Rye Terrell a GPU-n végzi el a számításokat @terrell-instanced-lines, de ő sem kezel mintázatot, és a geometria előállításakor néhány szélső esetre sincs felkészítve (@ty).
+
+#figure(
+  image("images/ty_combined.png",width:90%),
+  caption: [Cikcakk törtvonal Rye Terrell módszerével kirajzolva. Ha a szomszédos szegmensek közötti szög nagyon kicsi (alsó ábra), a belső _miter_ csúcsok a végtelenbe tartanak.]
+) <ty>
 
 // https://web.archive.org/web/20260615000521/https://github.com/ocornut/imgui/wiki/Polyline-Rendering
 
@@ -539,9 +544,9 @@ Ha veszek egy 32-es felbontású, azaz 32 helyen kiértékelt Bézier-görbét, 
 
 Egy szegmens végén legfeljebb három csúcs van (@triangulation_re), és ezek helye csak három szomszédos ponttól függ, ezért egyszerűbb a sarkokat külön vizsgálni. A sarkoknál négy, a görbe végével együtt öt esetet különböztetek meg, és ezek határozzák meg a háromszögelést.
 - Egyenes eset (A): amikor három egymást követő pont egy egyenesbe esik.
-- Tompaszög (B): amikor a három egymást követő pont tompaszöget zár be. Ilyenkor a szegmenseknél miter csatlakozást alkalmazok.
-- Hegyesszög (C): amikor a három egymást követő pont hegyesszöget zár be. Ilyenkor a szegmenseknél bevel csatlakozást alkalmazok, pontosabban olyan bevelt, amelynek egyenese a saroktól a félvastagságnyi távolságra van.
-- Overlap (D): a fordulási szög növekedésével a belső miter csúcs egyre messzebb kerül a saroktól. Távolsága $h tan(alpha/2)$, amely a teljes visszafordulás felé haladva a végtelenhez tart, így éles fordulóknál a belső csúcs már használhatatlanul messze kerülne. Ilyenkor a sarokban a két szegmensből egy-egy, a sarkon túl meghosszabbított négyszöget készítek, a rövidebb szegmens belső oldali háromszögét pedig eldobom.
+- Tompaszög (B): amikor a három egymást követő pont tompaszöget zár be. Ilyenkor a szegmenseknél _miter_ csatlakozást alkalmazok.
+- Hegyesszög (C): amikor a három egymást követő pont hegyesszöget zár be. Ilyenkor a szegmenseknél _bevel_ csatlakozást alkalmazok, pontosabban olyan bevelt, amelynek egyenese a saroktól a félvastagságnyi távolságra van.
+- Overlap (D): a fordulási szög növekedésével a belső _miter_ csúcs egyre messzebb kerül a saroktól. Távolsága $h tan(alpha/2)$, amely a teljes visszafordulás felé haladva a végtelenhez tart, így éles fordulóknál a belső csúcs már használhatatlanul messze kerülne. Ilyenkor a sarokban a két szegmensből egy-egy, a sarkon túl meghosszabbított négyszöget készítek, a rövidebb szegmens belső oldali háromszögét pedig eldobom.
 - Görbe vég: ez az eset akkor áll fenn, amikor a görbe első vagy utolsó pontjánál nincs három egymást követő pont.
 
 #figure(
@@ -573,19 +578,19 @@ Mindkét irányvektort 90 fokkal az óramutató járásával megegyező irányba
 
 A csúcs helye $bold(C) + h bold(o)$, ahol $bold(o)$ a félvastagság egységében mért eltolás. Az $s = plus.minus 1$ előjel megadja, hogy a csúcs a sarok saját koordináta-rendszerében a jobb ($s = 1$: 0-s, 3-as és 4-es csúcs) vagy a bal oldalon ($s = -1$: 1-es és 2-es csúcs) van. Mivel a kezdőpontot visszafelé nézem, a 0-s és a 2-es csúcs fizikailag a görbe ugyanazon oldalára kerül, az 1-es és a 3-as pedig a másikra. A pixelben kapott eltolást végül normalizált eszközkoordinátává alakítom, és hozzáadom a sarok vetített helyéhez: $bold(C)_"NDC" + (2h) / vec(W, H) dot.o bold(o)$.
 
-*Tompaszög* ($cos alpha >= 0$, azaz $alpha <= 90 degree$). Mindkét oldalon miter csatlakozást alkalmazok:
+*Tompaszög* ($cos alpha >= 0$, azaz $alpha <= 90 degree$). Mindkét oldalon _miter_ csatlakozást alkalmazok:
 
 $ bold(m) = (bold(r)_"be" + bold(r)_"ki") / (1 + cos alpha), quad bold(o) = s bold(m). $
 
 Mivel $|bold(r)_"be" + bold(r)_"ki"| = 2 cos(alpha/2)$ és $1 + cos alpha = 2 cos^2(alpha/2)$, ezért $|bold(m)| = 1 / cos(alpha/2)$, és $bold(m)$ a két normális szögfelezőjébe mutat. A $bold(C) plus.minus h bold(m)$ pont tehát pontosan a két szegmens $h$ távolságra eltolt szélének metszéspontja, és ehhez sem normalizálásra, sem szögfüggvényre nincs szükségem. A sarokban találkozó két szegmens ugyanazt a két metszéspontot számolja ki, ezért köztük nem marad rés, és nem is fedik egymást. A 4-es csúcs egybeesik a 3-assal.
 
-*Egyenes eset* ($cos alpha = 1$). Ekkor $bold(r)_"be" = bold(r)_"ki"$, ezért a miter képlete $bold(m) = (2 bold(r)_"be") / 2 = bold(r)_"be"$-re egyszerűsödik, és a csúcsok a $bold(C) plus.minus h bold(r)_"be"$ pontokba kerülnek. A szegmens egy $l_"be" times 2h$ méretű téglalap, amelyet a két háromszög átlósan oszt ketté (@triangulation_re, A). Az egyenes esetet nem kell külön kezelni, a tompaszög képletéből adódik.
+*Egyenes eset* ($cos alpha = 1$). Ekkor $bold(r)_"be" = bold(r)_"ki"$, ezért a _miter_ képlete $bold(m) = (2 bold(r)_"be") / 2 = bold(r)_"be"$-re egyszerűsödik, és a csúcsok a $bold(C) plus.minus h bold(r)_"be"$ pontokba kerülnek. A szegmens egy $l_"be" times 2h$ méretű téglalap, amelyet a két háromszög átlósan oszt ketté (@triangulation_re, A). Az egyenes esetet nem kell külön kezelni, a tompaszög képletéből adódik.
 
-*Hegyesszög* ($cos alpha < 0$). Ahogy $alpha$ a 180 fokhoz közelít, $|bold(m)| = 1/cos(alpha/2)$ a végtelenhez tart, ezért a külső oldalon a miter csúcs túl messze kerülne a görbétől. A belső oldalon viszont a miter csúcs a görbén belül marad, ott továbbra is azt használom. A belső oldal az, amerre a görbe fordul: a sarok saját koordináta-rendszerében a jobb oldal, ha $bold(r)_"ki" dot bold(d)_"be" < 0$. Legyen $sigma = 1$, ha a belső oldal a jobb, különben $sigma = -1$. A belső oldali csúcs eltolása
+*Hegyesszög* ($cos alpha < 0$). Ahogy $alpha$ a 180 fokhoz közelít, $|bold(m)| = 1/cos(alpha/2)$ a végtelenhez tart, ezért a külső oldalon a _miter_ csúcs túl messze kerülne a görbétől. A belső oldalon viszont a _miter_ csúcs a görbén belül marad, ott továbbra is azt használom. A belső oldal az, amerre a görbe fordul: a sarok saját koordináta-rendszerében a jobb oldal, ha $bold(r)_"ki" dot bold(d)_"be" < 0$. Legyen $sigma = 1$, ha a belső oldal a jobb, különben $sigma = -1$. A belső oldali csúcs eltolása
 
 $ bold(o) = sigma bold(m). $
 
-A külső oldalon a bevel egyenese merőleges a $bold(b) = bold(m) \/ |bold(m)|$ szögfelezőre, és $h$ távolságra van $bold(C)$-től, vagyis érinti a kerek csatlakozás $h$ sugarú körét. Ennek az egyenesnek a metszéspontját keresem a befutó szegmens külső szélével, a $bold(C) - sigma h bold(r)_"be" + u bold(d)_"be"$ egyenessel. Mivel $bold(r)_"be" dot bold(b) = cos(alpha/2)$ és $-sigma bold(d)_"be" dot bold(b) = sin(alpha/2)$, a $(bold(x) - bold(C)) dot (-sigma bold(b)) = h$ feltételből
+A külső oldalon a _bevel_ egyenese merőleges a $bold(b) = bold(m) \/ |bold(m)|$ szögfelezőre, és $h$ távolságra van $bold(C)$-től, vagyis érinti a kerek csatlakozás $h$ sugarú körét. Ennek az egyenesnek a metszéspontját keresem a befutó szegmens külső szélével, a $bold(C) - sigma h bold(r)_"be" + u bold(d)_"be"$ egyenessel. Mivel $bold(r)_"be" dot bold(b) = cos(alpha/2)$ és $-sigma bold(d)_"be" dot bold(b) = sin(alpha/2)$, a $(bold(x) - bold(C)) dot (-sigma bold(b)) = h$ feltételből
 
 $ u = h (1 - cos(alpha/2)) / sin(alpha/2) = h tan(alpha/4). $
 
@@ -593,18 +598,18 @@ A külső oldali csúcs tehát a befutó szegmens szélén, a sarkon $h tan(alph
 
 $ bold(o) = -sigma bold(r)_"be" + tan(alpha/4) bold(d)_"be", quad bold(o)_4 = -sigma bold(r)_"ki" - tan(alpha/4) bold(d)_"ki". $
 
-A $tan(alpha/4)$ értékét sem szögfüggvénnyel számolom: $cos(alpha/2) = bold(r)_"be" dot bold(b)$, és $tan(alpha/4) = sqrt((1 - cos(alpha/2)) / (1 + cos(alpha/2)))$. A $(2, 3, 4)$ háromszög, amelynek csúcsai a belső miter csúcs és a két külső pont, tölti ki a két szegmens közötti éket (@triangulation_re, C). A következő szegmens kezdőpontjánál a saját koordináta-rendszerében $bold(d)'_"be" = -bold(d)_"ki"$, $bold(r)'_"be" = -bold(r)_"ki"$, és a fordulás iránya is megfordul, azaz $sigma' = -sigma$. A külső csúcsa így $-sigma' bold(r)'_"be" + tan(alpha/4) bold(d)'_"be" = bold(o)_4$, vagyis pontosan a 4-es csúcsra esik. Mivel a kezdőpontnál nincs 4-es csúcs, az éket csak a korábbi szegmens rajzolja ki, így ott sem rés, sem átfedés nem keletkezik.
+A $tan(alpha/4)$ értékét sem szögfüggvénnyel számolom: $cos(alpha/2) = bold(r)_"be" dot bold(b)$, és $tan(alpha/4) = sqrt((1 - cos(alpha/2)) / (1 + cos(alpha/2)))$. A $(2, 3, 4)$ háromszög, amelynek csúcsai a belső _miter_ csúcs és a két külső pont, tölti ki a két szegmens közötti éket (@triangulation_re, C). A következő szegmens kezdőpontjánál a saját koordináta-rendszerében $bold(d)'_"be" = -bold(d)_"ki"$, $bold(r)'_"be" = -bold(r)_"ki"$, és a fordulás iránya is megfordul, azaz $sigma' = -sigma$. A külső csúcsa így $-sigma' bold(r)'_"be" + tan(alpha/4) bold(d)'_"be" = bold(o)_4$, vagyis pontosan a 4-es csúcsra esik. Mivel a kezdőpontnál nincs 4-es csúcs, az éket csak a korábbi szegmens rajzolja ki, így ott sem rés, sem átfedés nem keletkezik.
 
-*Overlap*. A belső miter csúcs a sarokból mindkét szegmens mentén $h tan(alpha/2)$ távolságra hátrál. Ha ez nagyobb, mint a rövidebb szegmens hossza, a belső csúcs a szegmens másik végén is túlnyúlik, és a háromszögsáv átfordul önmagán. A geometria előállításánál azonban csak a sarok szomszédos pontjait látom, a távolabbiakat nem, így azt sem tudom eldönteni, hogy a túlnyúlás a szegmens másik végén valóban hibát okoz-e. Ha már a szegmens hosszánál _overlap_ esetre váltanék, olyan sarkok is overlapként rajzolódnának ki, ahol a bevel még helyes geometriát adna (@why_need_relaxed_overlap). Ezért a szegmens hosszához a félvastagságot is hozzáadom, és csak akkor váltok _overlap_ esetre, ha
+*Overlap*. A belső _miter_ csúcs a sarokból mindkét szegmens mentén $h tan(alpha/2)$ távolságra hátrál. Ha ez nagyobb, mint a rövidebb szegmens hossza, a belső csúcs a szegmens másik végén is túlnyúlik, és a háromszögsáv átfordul önmagán. A geometria előállításánál azonban csak a sarok szomszédos pontjait látom, a távolabbiakat nem, így azt sem tudom eldönteni, hogy a túlnyúlás a szegmens másik végén valóban hibát okoz-e. Ha már a szegmens hosszánál _overlap_ esetre váltanék, olyan sarkok is overlapként rajzolódnának ki, ahol a _bevel_ még helyes geometriát adna (@why_need_relaxed_overlap). Ezért a szegmens hosszához a félvastagságot is hozzáadom, és csak akkor váltok _overlap_ esetre, ha
 
 $ h tan(alpha/2) > min(l_"be", l_"ki") + h. $
 
 #figure(
   image("images/why_need_relaxed_overlap.png", width: 70%),
-  caption: [Rövid szegmens két éles fordulat között. A belső miter csúcs a rövid szegmens másik végén túlnyúlik, a háromszögelés a bevel csatlakozással mégis helyes. Ezt a sarok csúcsai a szomszédos pontokból nem láthatják, ezért a küszöböt $h$-val megnövelem.]
+  caption: [Rövid szegmens két éles fordulat között. A belső _miter_ csúcs a rövid szegmens másik végén túlnyúlik, a háromszögelés a _bevel_ csatlakozással mégis helyes. Ezt a sarok csúcsai a szomszédos pontokból nem láthatják, ezért a küszöböt $h$-val megnövelem.]
 ) <why_need_relaxed_overlap>
 
-A $tan(alpha/2)$ értékét a $bold(d)_"ki"$ és a $bold(b)$ szögfelező közötti $beta = 90 degree - alpha/2$ szögből számolom: $cos beta = |bold(d)_"ki" dot bold(b)|$, és $tan(alpha/2) = cos beta \/ sqrt(1 - cos^2 beta)$. Közel teljes visszafordulásnál ($cos alpha <= -0.9996$) a miter vektor numerikusan is használhatatlan, ezért ezt degenerált esetnek tekintem. Overlap esetben és ebben a degenerált esetben is lemondok a csatlakozás geometriájáról. A sarokban a két szegmenst úgy kezelem, ahogy a geometria előállításánál bármelyik szegmenst: mindkettőből egy négyszöget készítek, amelyet a sarkon túl $h$ távolsággal meghosszabbítok:
+A $tan(alpha/2)$ értékét a $bold(d)_"ki"$ és a $bold(b)$ szögfelező közötti $beta = 90 degree - alpha/2$ szögből számolom: $cos beta = |bold(d)_"ki" dot bold(b)|$, és $tan(alpha/2) = cos beta \/ sqrt(1 - cos^2 beta)$. Közel teljes visszafordulásnál ($cos alpha <= -0.9996$) a _miter_ vektor numerikusan is használhatatlan, ezért ezt degenerált esetnek tekintem. Overlap esetben és ebben a degenerált esetben is lemondok a csatlakozás geometriájáról. A sarokban a két szegmenst úgy kezelem, ahogy a geometria előállításánál bármelyik szegmenst: mindkettőből egy négyszöget készítek, amelyet a sarkon túl $h$ távolsággal meghosszabbítok:
 
 $ bold(o) = bold(d)_"be" + s bold(r)_"be". $
 
@@ -631,21 +636,21 @@ Az első változat matematikailag helyes volt, a hibákat a lebegőpontos számo
 
 A hibák méréséhez a háromszögelést átültettem Juliába, és egy tesztet készítettem, amely két szegmens közös sarkát vizsgálja. Egy 100 pixel hosszú szegmenst a közös végpontjuk körül forgattam körbe egy másik szegmenshez képest a $[0 degree, 180 degree]$ tartományban, 90 000 helyen kiértékelve. A $phi$ forgatási szögnél $phi = 0 degree$ az egyenes folytatás, $phi = 180 degree$ pedig a teljes visszafordulás. Minden szögnél a két szegmens sarokcsúcsait egymástól függetlenül, a shaderrel megegyező módon számoltam ki, és megmértem a távolságot azok között a csúcsok között, amelyeknek egybe kell esniük. Ezt a 0,25 és 63,75 pixel közötti félvastagságokra, 0,25 pixeles lépésközzel ismételtem meg. Ha mindkét szegmensnél az _overlap_ esetet kapom, akkor nem mérek különbséget, mert ott a sarkok szándékosan különböznek.
 
-Először az első változatot mértem meg (@naive_triangulation). Az ábrán vízszintesen a $phi$ fordulási szög, függőlegesen a félvastagság látható, a szín pedig a rés nagysága logaritmikus skálán. A miter tartományban, nagyjából $0.8 degree$ és $90 degree$ között a csúcsok bitre egyeznek. A bevel tartományban, $90 degree$-tól az _overlap_ küszöbéig, mindenhol $10^(-7)$ és $10^(-5)$ pixel közötti rések jelennek meg, amelyek a vastagsággal együtt nőnek, de még nem láthatók. A látható, akár többpixeles rések ott keletkeznek, ahol a két szegmens különböző ágat választ: az egyenes folytatás közelében ($phi < 0.81 degree$), ahol az első változat külön ágon kezelte a majdnem egyenes sarkot, valamint az _overlap_ küszöbén, ahol az egyik szegmensnél már overlapot, a másiknál még bevelt kapok. Teljes visszafordulásnál ($phi = 180 degree$) NaN vagy végtelen értékű csúcs is keletkezik. A küszöbtől jobbra mindkét szegmens overlapot választ, ott nem mérek.
+Először az első változatot mértem meg (@naive_triangulation). Az ábrán vízszintesen a $phi$ fordulási szög, függőlegesen a félvastagság látható, a szín pedig a rés nagysága logaritmikus skálán. A _miter_ tartományban, nagyjából $0.8 degree$ és $90 degree$ között a csúcsok bitre egyeznek. A _bevel_ tartományban, $90 degree$-tól az _overlap_ küszöbéig, mindenhol $10^(-7)$ és $10^(-5)$ pixel közötti rések jelennek meg, amelyek a vastagsággal együtt nőnek, de még nem láthatók. A látható, akár többpixeles rések ott keletkeznek, ahol a két szegmens különböző ágat választ: az egyenes folytatás közelében ($phi < 0.81 degree$), ahol az első változat külön ágon kezelte a majdnem egyenes sarkot, valamint az _overlap_ küszöbén, ahol az egyik szegmensnél már overlapot, a másiknál még bevelt kapok. Teljes visszafordulásnál ($phi = 180 degree$) NaN vagy végtelen értékű csúcs is keletkezik. A küszöbtől jobbra mindkét szegmens overlapot választ, ott nem mérek.
 
 #figure(
-  image("images/line_join_gap_sweep_naiv_re.png",width:100%),
-  caption: [A háromszögelés első változatával mért rések a fordulási szög és a félvastagság függvényében. Fehér: a csúcsok bitre egyeznek, illetve a görbétől jobbra mindkét szegmens overlapot választ, ott nem mérek. A bevel tartományban kis rések vannak, a nagy (sárga) rések az egyenes folytatás közelében, az _overlap_ küszöbén és a teljes visszafordulásnál jelennek meg.]
+  image("images/line_join_gap_sweep_naiv.png",width:100%),
+  caption: [A háromszögelés első változatával mért rések a fordulási szög és a félvastagság függvényében. Fehér: a csúcsok bitre egyeznek, illetve a görbétől jobbra mindkét szegmens overlapot választ, ott nem mérek. A _bevel_ tartományban kis rések vannak, a nagy (sárga) rések az egyenes folytatás közelében, az _overlap_ küszöbén és a teljes visszafordulásnál jelennek meg.]
 ) <naive_triangulation>
 
-A javított változatban (@improved_code) minden csúcsot a saját sarkának koordináta-rendszerében számolok ki, ahogy a háromszögelésnél leírtam. A sarok két oldalán így ugyanazzal a kóddal számolok, a kezdőpontnak és a végpontnak nincs külön kódrészlete. Emellett minden elágazási feltételt és minden eltolást csak olyan mennyiségekből számolok, amelyek a sarok két oldalán bitre azonosak, vagy csak előjelben térnek el: a $cos alpha$ értékből, a két szegmenshosszból és a miter vektorból.
+A javított változatban (@improved_code) minden csúcsot a saját sarkának koordináta-rendszerében számolok ki, ahogy a háromszögelésnél leírtam. A sarok két oldalán így ugyanazzal a kóddal számolok, a kezdőpontnak és a végpontnak nincs külön kódrészlete. Emellett minden elágazási feltételt és minden eltolást csak olyan mennyiségekből számolok, amelyek a sarok két oldalán bitre azonosak, vagy csak előjelben térnek el: a $cos alpha$ értékből, a két szegmenshosszból és a _miter_ vektorból.
 
 - *Overlap.* Az _overlap_ vizsgálatát minden szögnél, elsőként végzem el, és a szögfelező helyett közvetlenül $cos alpha$-ból számolom:
   $ h tan(alpha/2) = h sqrt((1 - cos alpha) / (1 + cos alpha)) > min(l_"be", l_"ki") + h. $
-  A két szegmenshossz a sarok két oldalán csak helyet cserél, a feltételben pedig mindkettővel összehasonlítom a $h tan(alpha/2)$ értéket, ezért a döntés mindkét szegmensnél azonos. Ugyanezért az is egyértelmű, melyik a rövidebb szegmens, amelyik a végét egy pontba futtatja. Mivel a vizsgálat a tompaszögekre is kiterjed, a rövid szegmensek tompaszögű sarkát is overlapként kezelem, így a belső miter csúcs ott sem nyúlik túl a szegmens másik végén.
+  A két szegmenshossz a sarok két oldalán csak helyet cserél, a feltételben pedig mindkettővel összehasonlítom a $h tan(alpha/2)$ értéket, ezért a döntés mindkét szegmensnél azonos. Ugyanezért az is egyértelmű, melyik a rövidebb szegmens, amelyik a végét egy pontba futtatja. Mivel a vizsgálat a tompaszögekre is kiterjed, a rövid szegmensek tompaszögű sarkát is overlapként kezelem, így a belső _miter_ csúcs ott sem nyúlik túl a szegmens másik végén.
 - *Teljes visszafordulás.* A $cos alpha <= -0.9996$ feltételt ugyanebben a vizsgálatban, minden osztás előtt ellenőrzöm, ezért sosem osztok nullához közeli $1 + cos alpha$ értékkel, és nem keletkezik NaN vagy végtelen értékű csúcs.
-- *Egyenes és miter eset.* A kettő között nincs külön elágazás, és közelítő normálist sem használok: $cos alpha = 1$ esetén a miter képlete pontosan az egyenes esetet adja. A miter vektor a két oldalon csak előjelben különbözik, ezért a két szegmens miter csúcsa bitre azonos.
-- *Bevel.* A külső bevel csúcs $tan(alpha/4)$ értékét a félszögképletekkel közvetlenül $cos alpha$-ból számolom:
+- *Egyenes és miter eset.* A kettő között nincs külön elágazás, és közelítő normálist sem használok: $cos alpha = 1$ esetén a _miter_ képlete pontosan az egyenes esetet adja. A _miter_ vektor a két oldalon csak előjelben különbözik, ezért a két szegmens _miter_ csúcsa bitre azonos.
+- *Bevel.* A külső _bevel_ csúcs $tan(alpha/4)$ értékét a félszögképletekkel közvetlenül $cos alpha$-ból számolom:
   $ tan(alpha/4) = sin(alpha/2) / (1 + cos(alpha/2)) = sqrt((1 - cos alpha) \/ 2) / (1 + sqrt((1 + cos alpha) \/ 2)). $
   Így a szögfelezőt nem kell normalizálnom, és a sarok két oldalán ugyanazt az értéket kapom. A belső oldal kiválasztásához a $bold(r)_"ki" dot bold(d)_"be"$ előjelét használom. Ezt csak hegyesszögnél és $cos alpha > -0.9996$ mellett számolom ki, ahol $|sin alpha|$ nagyságrendekkel nagyobb a kerekítési hibánál, így az előjele a két oldalon nem térhet el.
 
@@ -693,7 +698,7 @@ caption: [A javított háromszögelés eltolásszámítása.]
 A javított változatnál a teszt során egyetlen szögnél és félvastagságnál sem mértem különbséget (@improved_triangulation): a két szegmenst mindenhol ugyanabban az ágban dolgozom fel, és ugyanazokat a csúcsokat kapom.
 
 #figure(
-  image("images/line_join_gap_sweep_javitott_re.png",width:100%),
+  image("images/line_join_gap_sweep_javitott.png",width:100%),
   caption: [A javított háromszögeléssel mért rések: egyetlen szögnél és félvastagságnál sincs rés, a két szegmens mindenhol ugyanazokat a csúcsokat kapja.]
 ) <improved_triangulation>
 
@@ -815,11 +820,11 @@ $ Y = cases(-h (bold(o) dot bold(d)_"be") & "a kezdőpont csúcsainál,", l + h 
 Mindkét esetben $h (bold(o) dot bold(d)_"be")$ azt adja meg, hogy a csúcs mennyivel nyúlik túl a szegmens saját végén. Az _overlap_ esetben és a görbe végén $bold(o) dot bold(d)_"be" = 1$, ezért ott $Y = -h$, illetve $Y = l + h$, a meghosszabbított részben tehát $Y < 0$, illetve $Y > l$.
 
 Az oldalirányú koordináta ugyanígy $X = h (bold(o) dot bold(r)_"be")$ a kezdőpont és $X = -h (bold(o) dot bold(r)_"be")$ a végpont csúcsainál. A 0--3. csúcsnál azonban ezt nem kell kiszámolnom, mert a háromszögelés összes esetében $bold(o) dot bold(r)_"be" = s$, ahogy az alábbi esetek mutatják.
-- Miter csatlakozásnál $bold(o) = s bold(m)$, és mivel $bold(r)_"be" dot bold(r)_"ki" = bold(d)_"be" dot bold(d)_"ki" = cos alpha$, ezért $bold(m) dot bold(r)_"be" = (1 + cos alpha) / (1 + cos alpha) = 1$. A miter csúcs tehát a két szegmens eltolt szélének metszéspontjaként mindkét szegmens szélére esik.
-- Hegyesszögnél a belső csúcs ugyanez a miter csúcs, a külső csúcs eltolása $-sigma bold(r)_"be" + tan(alpha/4) bold(d)_"be"$, amelynek vetülete $-sigma$, vagyis a külső oldal előjele.
+- Miter csatlakozásnál $bold(o) = s bold(m)$, és mivel $bold(r)_"be" dot bold(r)_"ki" = bold(d)_"be" dot bold(d)_"ki" = cos alpha$, ezért $bold(m) dot bold(r)_"be" = (1 + cos alpha) / (1 + cos alpha) = 1$. A _miter_ csúcs tehát a két szegmens eltolt szélének metszéspontjaként mindkét szegmens szélére esik.
+- Hegyesszögnél a belső csúcs ugyanez a _miter_ csúcs, a külső csúcs eltolása $-sigma bold(r)_"be" + tan(alpha/4) bold(d)_"be"$, amelynek vetülete $-sigma$, vagyis a külső oldal előjele.
 - Overlap esetben és a görbe végén $bold(o) = bold(d)_"be" + s bold(r)_"be"$, amelynek vetülete $s$.
 
-Ezért a 0-s és 2-es csúcsnál $X = h$, az 1-es és 3-as csúcsnál $X = -h$, a vertex shader ezt a csúcs indexéből közvetlenül beállítja. Ez összhangban van azzal, hogy a 0-s és 2-es csúcs fizikailag a görbe ugyanazon oldalára kerül. Az egyetlen kivétel a hegyesszögű bevel 4-es csúcsa, amely nem a szegmens, hanem a kifutó szegmens szélén van, ezért ott a vetületet ki kell számolnom: $X_4 = -h (bold(o)_4 dot bold(r)_"be")$. Itt az előjelre is figyelnem kell. A pixel shader ugyan csak $|X|$-et használja, de az abszolút értéket az interpoláció után veszi, ezért ha a 4-es csúcs ellentétes előjelkonvenciót követne, a $(2, 3, 4)$ háromszögben hibás értékeket interpolálnék.
+Ezért a 0-s és 2-es csúcsnál $X = h$, az 1-es és 3-as csúcsnál $X = -h$, a vertex shader ezt a csúcs indexéből közvetlenül beállítja. Ez összhangban van azzal, hogy a 0-s és 2-es csúcs fizikailag a görbe ugyanazon oldalára kerül. Az egyetlen kivétel a hegyesszögű _bevel_ 4-es csúcsa, amely nem a szegmens, hanem a kifutó szegmens szélén van, ezért ott a vetületet ki kell számolnom: $X_4 = -h (bold(o)_4 dot bold(r)_"be")$. Itt az előjelre is figyelnem kell. A pixel shader ugyan csak $|X|$-et használja, de az abszolút értéket az interpoláció után veszi, ezért ha a 4-es csúcs ellentétes előjelkonvenciót követne, a $(2, 3, 4)$ háromszögben hibás értékeket interpolálnék.
 
 Az $X$ és $Y$ koordinátából már meghatározható a fragmens távolsága a szegmens középvonalától, azaz az $bold(A) bold(B)$ szakasztól. Ha
 
@@ -1020,30 +1025,30 @@ A mérések alapján a módszer hatékonyabb, ha ugyanannyi mintavételi pont ke
 
 == Szélső esetek
 
-A görbék a legtöbb esetben helyesen jelennek meg, néhány szélső esetben azonban hibák is előfordulnak. Ha a görbe közel párhuzamos a kamera nézési irányával, a nem szimmetrikus mintázat kifordulhat (@assym). Ennek az az oka, hogy a mintázat iránya attól függ, merre halad a görbe a képernyőn (@assym2).
+A görbék a legtöbb esetben helyesen jelennek meg, néhány szélső esetben azonban hibák fordulnak elő. Ha a görbe közel párhuzamos a kamera nézési irányával, vagyis a kamera felé vagy attól elfelé halad, a szélessége mentén nem szimmetrikus mintázat kifordulhat (@assym). Ennek az az oka, hogy a mintázat iránya attól függ, merre halad a görbe a képernyőn (@assym2).
 
 #figure(
   image("images/assym.png", width: 55%),
-  caption: [Ha a mintázat a piros és a zöld oldal által meghatározott iránytól függ, a kamerával közel párhuzamos görbénél kifordulhat.]
+  caption: [Ha a mintázat a piros és a zöld oldal által meghatározott iránytól függ, a kamera felé tartó görbénél kifordulhat.]
 ) <assym>
 
 #figure(
   image("images/swap_combined.png", width: 55%),
-  caption: [Ugyanaz a görbe két szögből nézve. A kamera mindkét esetben a lekerekített véghez van közelebb, de a bal oldali képen jobbrább, a jobb oldalin balrább áll.]
+  caption: [A kamera két görbe között. Az, hogy melyik szín van felül, attól függ, merre halad a görbe a képernyőn.]
 ) <assym2>
 
 Átlátszó görbéknél egy másik hiba is megjelenhet. Az _overlap_ eset háromszögelése nem teljesen átfedésmentes, ezért egyes pixelekre kétszer kerül rá a görbe színe (@alphaProb). Ez főleg a vastag, sok helyen kiértékelt görbéknél látszik.
 
 #figure(
-  image("images/alpha_problem.png", width: 50%),
-  caption: [A görbe nagyjából párhuzamos a kamerával, ezért több mintavételi pontja közel egybeesik a képernyőn, és megjelennek az _overlap_ esetek.]
+  image("images/alpha_problem.png", width: 45%),
+  caption: [A görbe kamera felé tart, ezért több mintavételi pontja közel egybeesik a képernyőn, és megjelennek az _overlap_ esetek.]
 ) <alphaProb>
 
-A megengedőbb _overlap_-feltételnek ára is van. Mivel a küszöböt $h$-val megnöveltem (@why_need_relaxed_overlap), olyan sarkoknál is bevel csatlakozást használok, ahol a belső miter csúcs a rövid szegmens másik végén már túlnyúlik. Ilyenkor a háromszögek egymásra fordulnak, és a geometria részben fedi önmagát (@relaxed_overlap_issue), ami átlátszó görbéknél az _overlap_ esethez hasonlóan kétszeres színkeverést okoz.
+A megengedőbb _overlap_-feltételnek ára is van. Mivel a küszöböt $h$-val megnöveltem (@why_need_relaxed_overlap), olyan sarkoknál is _bevel_ csatlakozást használok, ahol a belső _miter_ csúcs a rövid szegmens másik végén már túlnyúlik. Ilyenkor a háromszögek egymásra fordulnak, és a geometria részben fedi önmagát (@relaxed_overlap_issue), ami átlátszó görbéknél az _overlap_ esethez hasonlóan kétszeres színkeverést okoz. Ez az eset $h$ nélkül is elő tud fordulni, a teljlesen meg szeretnénk ettől szabadulni négy szomszédos vsúvs nem elég
 
 #figure(
   image("images/relaxed_overlap_issue.png", width: 60%),
-  caption: [A belső miter csúcs a rövid szegmens másik végén legfeljebb $h$-val nyúlik túl, ezért a bevel csatlakozást használom, ami itt már átfedést okoz.]
+  caption: [A belső _miter_ csúcs a rövid szegmens másik végén legfeljebb $h$-val nyúlik túl, ezért a _bevel_ csatlakozást használom, ami itt már átfedést okoz.]
 ) <relaxed_overlap_issue>
 
 Mivel a sarkoknál a mintázatot nyírással torzítom, kevés mintavételi pontnál és hegyes szögeknél a mintázat erősen eltorzulhat (@low_res_pattern). Ezen javítani lehet, ha egy megadott szögnél élesebb sarkoknál a mintázatot újrakezdjük, ahogy Rougier is teszi @rougier-polylines.
