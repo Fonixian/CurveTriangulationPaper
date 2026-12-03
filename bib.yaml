@@ -54,3 +54,42 @@ rougier-polylines:
         title: Journal of Computer Graphics Techniques (JCGT)
         volume: 2
         issue: 2
+
+gravesen-arc-length:
+    type: Article
+    title: Adaptive subdivision and the length and energy of Bézier curves
+    author: "Gravesen, Jens"
+    date: 1997
+    page-range: 13-31
+    serial-number:
+        doi: 10.1016/0925-7721(95)00054-2
+    parent:
+        type: Periodical
+        title: Computational Geometry
+        volume: 8
+        issue: 1
+
+farin-cagd:
+    type: Book
+    title: "Curves and Surfaces for CAGD: A Practical Guide"
+    author: "Farin, Gerald"
+    date: 2002
+    edition: 5
+    publisher: Morgan Kaufmann
+    location: San Francisco
+    serial-number:
+        isbn: 978-1-55860-737-8
+
+kilgard-path-rendering:
+    type: Article
+    title: GPU-accelerated Path Rendering
+    author: ["Kilgard, Mark J.", "Bolz, Jeff"]
+    date: 2012-11
+    page-range: 1-10
+    serial-number:
+        doi: 10.1145/2366145.2366191
+    parent:
+        type: Periodical
+        title: ACM Transactions on Graphics
+        volume: 31
+        issue: 6
