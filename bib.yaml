@@ -93,3 +93,24 @@ kilgard-path-rendering:
         title: ACM Transactions on Graphics
         volume: 31
         issue: 6
+
+blelloch-prefix-sums:
+    type: Report
+    title: Prefix Sums and Their Applications
+    author: "Blelloch, Guy E."
+    date: 1990-11
+    serial-number: CMU-CS-90-190
+    publisher: School of Computer Science, Carnegie Mellon University
+
+sengupta-scan-primitives:
+    type: Article
+    title: Scan Primitives for GPU Computing
+    author: ["Sengupta, Shubhabrata", "Harris, Mark", "Zhang, Yao", "Owens, John D."]
+    date: 2007
+    page-range: 97-106
+    serial-number:
+        doi: 10.2312/EGGH/EGGH07/097-106
+    parent:
+        type: Proceedings
+        title: SIGGRAPH/Eurographics Workshop on Graphics Hardware
+        publisher: The Eurographics Association
