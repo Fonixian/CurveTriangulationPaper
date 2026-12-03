@@ -909,7 +909,12 @@ A nyírás után a két szegmens ívhossza a csatlakozásnál megegyezik, ezért
 
 = Összekapcsolt görbék
 
-Szeretném, hogy a módszer spline-okkal is működjön. Egy Catmull-Rom- vagy Hermite-spline több harmadfokú Bézier-görbéből áll, ezeknek viszont egyetlen folytonos vonalként kell megjelenniük: közös vastagsággal, kupakokkal csak a spline két végén, és olyan mintázattal, amely az illesztéseken megszakítás nélkül halad át. Ezért a görbe megadásakor azt is jelezhetem, hogy a görbe az előzőleg hozzáadott görbe folytatása. Az így összekapcsolt görbék láncot alkotnak: a lánc görbéi egymás után helyezkednek el a bufferekben, az egész lánc görbetípusát pedig a lánc első görbéje határozza meg. Felteszem, hogy a csatlakozó görbék osztoznak a csatlakozási ponton, azaz az előző görbe $bold(P)_3$ kontrollpontja megegyezik a következő görbe $bold(P)_0$ kontrollpontjával. Az összekapcsolást két helyen kell külön kezelnem: a geometria előállításánál és a mintázat kiszámításánál.
+Szeretném, hogy a módszer spline-okkal is működjön. Egy Catmull-Rom- vagy Hermite-spline több harmadfokú Bézier-görbéből áll, ezeknek viszont egyetlen folytonos vonalként kell megjelenniük: közös vastagsággal, kupakokkal csak a spline két végén, és olyan mintázattal, amely az illesztéseken megszakítás nélkül halad át (@spiral_pattern). Ezért a görbe megadásakor azt is jelezhetem, hogy a görbe az előzőleg hozzáadott görbe folytatása. Az így összekapcsolt görbék láncot alkotnak: a lánc görbéi egymás után helyezkednek el a bufferekben, az egész lánc görbetípusát pedig a lánc első görbéje határozza meg. Felteszem, hogy a csatlakozó görbék osztoznak a csatlakozási ponton, azaz az előző görbe $bold(P)_3$ kontrollpontja megegyezik a következő görbe $bold(P)_0$ kontrollpontjával. Az összekapcsolást két helyen kell külön kezelnem: a geometria előállításánál és a mintázat kiszámításánál.
+
+#figure(
+  image("images/spiral_catmul.png", width: 90%),
+  caption: [Dupla spirál több Bézier görbével létrehozva, ahol a minta folyamantosan halad át a görbéken.]
+) <spiral_pattern>
 
 == Folytonos geometria
 
