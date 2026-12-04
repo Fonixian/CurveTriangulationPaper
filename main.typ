@@ -1021,7 +1021,14 @@ A mért lépések a következők. A szegmenshossz lépés kiértékeli a görbé
   caption: [A Solid görbék lépéseinek GPU-ideje ms-ban. Az alap és a rögzített felbontású változatban nincs pozíciószámító lépés, ott a vertex shader értékeli ki a görbét.]
 ) <meres_solid>
 
-A mérések alapján a módszer hatékonyabb, ha ugyanannyi mintavételi pont kevesebb, de nagyobb felbontású görbén oszlik el: 25~000 görbe 32 ponttal mindhárom görbetípusnál gyorsabban jelenik meg, mint 50~000 görbe 16 ponttal. A pozíciók előre kiszámítása csak akkor éri meg, ha azokat az ívhosszakhoz amúgy is ki kell számolni, ahogy a Patterned görbéknél. A Solid görbéknél a külön lépés lassabb, mint ha a vertex shader újra kiértékelné a görbét, pedig így ugyanazt a pontot többször is kiszámolja.
+#figure(
+  image("images/res_benchmark.png", width: 80%),
+  caption: [A három görbetípus GPU-ideje a görbénkénti felbontás függvényében, közel állandó, körülbelül 800~000 mintavételi pont mellett.]
+) <re_bench>
+
+A mérések alapján a módszer hatékonyabb, ha ugyanannyi mintavételi pont kevesebb, de nagyobb felbontású görbén oszlik el: 25~000 görbe 32 ponttal mindhárom görbetípusnál gyorsabban jelenik meg, mint 50~000 görbe 16 ponttal. A pozíciók előre kiszámítása csak akkor éri meg, ha azokat az ívhosszakhoz amúgy is ki kell számolni, ahogy a Patterned görbéknél. A Solid görbéknél a külön lépés lassabb, mint ha a vertex shader újra kiértékelné a görbét, pedig ilyenkor a vertex shader ugyanazt a pontot többször is kiszámolja.
+
+A grafikon (@re_bench) alapján mindhárom görbetípus lassú, ha a mintavételi pontok sok, alacsony felbontású görbén oszlanak el. A Solid görbe ideje 64--128 mintás felbontásnál a legkisebb, efölött lassan ismét nő, a Patterned görbéé pedig körülbelül 1024 mintáig csökken. A Dotted görbe ideje a felbontás növelésével jóval erőteljesebben csökken. Ennek oka, hogy a kirajzolási ideje a pontok számával arányos, a tesztben pedig a görbék kontrollpontjait véletlenszerűen választottuk, így az ívhosszak összege nem volt állandó. Kevesebb görbénél az ívhosszak összege kisebb volt, ezért jóval kevesebb pontot kellett kirajzolni.
 
 == Szélső esetek
 
@@ -1064,7 +1071,32 @@ A dolgozatban egy módszert mutattunk be másod- és harmadfokú, térbeli Bézi
 
 A görbéket rögzített számú mintavételi pontban értékeljük ki, ezért minden pont és minden szegmens a többitől függetlenül dolgozható fel. A geometriát a vertex shader állítja elő a szegmensek négy szomszédos pontjából, a vetítés előtt levágott, képernyőtérbe vetített pontokkal. A háromszögelés a csatlakozások szögétől függően _miter_, _bevel_ vagy _overlap_ esetet választ, és úgy számolja ki a csúcsokat, hogy a szomszédos szegmensek sarkai kerekítési hiba nélkül illeszkedjenek. A vonal végeit, a csatlakozásokat és a mintázatot a pixel shader a szegmens saját koordináta-rendszerében, előjeles távolságfüggvénnyel alakítja ki. A mintázathoz szükséges világ- és képernyőtérbeli ívhosszat szegmentált prefix sum számolja ki, a minták középpontjait pedig szintén a GPU helyezi el. A sarkoknál a mintázatot nyírással igazítjuk egymáshoz, így az nem törik meg a szegmensek határán. A görbék láncba is kapcsolhatók, így spline-ok is egyetlen folytonos vonalként jeleníthetők meg, közös mintázattal és kupakokkal csak a lánc két végén.
 
-A mérések alapján a módszer nagy számú görbe megjelenítésére is alkalmas: 50~000 mozgó, mintázott görbe megjelenítése a GPU-n néhány milliszekundum alatt történik meg. A futásidő elsősorban a mintavételi pontok számától és a lefedett pixelektől függ, és ugyanannyi mintavételi pont mellett a kevesebb, de nagyobb felbontású görbe gyorsabb. A módszernek vannak korlátai is: a kamerával közel párhuzamos görbéknél a nem szimmetrikus mintázat kifordulhat, átlátszó görbéknél az _overlap_ esetben egyes pixelekre kétszer kerül szín, kevés mintavételi pontnál pedig a sarkoknál a mintázat eltorzulhat. A módszer további fejlesztési lehetőségeit a következő fejezetben mutatjuk be.
+A mérések alapján a módszer nagy számú görbe megjelenítésére is alkalmas: 50~000 mozgó, mintázott görbe megjelenítése a GPU-n néhány milliszekundum alatt történik meg. A futásidő elsősorban a mintavételi pontok számától és a lefedett pixelektől függ, és ugyanannyi mintavételi pont mellett a kevesebb, de nagyobb felbontású görbe gyorsabb. A módszernek vannak korlátai is: a kamerával közel párhuzamos görbéknél a mintázat kifordulhat, átlátszó görbéknél az _overlap_ esetben egyes pixelekre kétszer kerül szín, kevés mintavételi pontnál pedig a sarkoknál a mintázat eltorzulhat. A módszer további fejlesztési lehetőségeit a következő fejezetben mutatjuk be.
+
+= Továbbfejlesztési lehetőségek
+
+A módszert több irányban is tovább lehetne fejleszteni. Ezek egy részét a grafikus API korlátai, más részét időhiány miatt nem valósítottuk meg.
+
+Az egyik a görbe mentén változó vonalvastagság (@sin_wave). A jelenlegi kód már képes kezelni a változó vastagságot, a munka keretébe azonban nem fért bele egy olyan rendszer tervezése, amellyel a görbe mentén változó vastagság kényelmesen megadható. Ez azért sem egyszerű, mert a vastagságot csak a mintavételi pontokban értékeljük ki, így a megadott vastagságfüggvény pontossága a görbe felbontásától is függ. A példában (@variable_width_code) az is látszik, hogy mivel a szegmens két végén különböző lehet a vastagság, minden csúcsnál a saját végpontjához tartozó értéket kell kiolvasni.
+
+#figure(
+  image("images/sin_wave.png", width: 100%),
+  caption: [A görbe $t$ paramétere alapján változó vastagságú görbe: $abs(sin(10 t)) dot h$.]
+) <sin_wave>
+
+#figure(
+```glsl
+  float width_param = nearSide ? tStart : tEnd;
+  float halfWidth = abs(sin(width_param * 10)) * HalfWidth(style);
+```,
+caption: [A változó vastagság számítása. A szegmens két végén különböző lehet a vastagság, ezért minden csúcsnál a saját végpontjának paraméterét használjuk.]
+) <variable_width_code>
+
+A rögzített felbontású görbékhez jól illeszkednének a mesh shaderek. Velük minden mintavételi pont csúcsait elég lenne egyszer kiszámolni, és a két szomszédos szegmens ugyanazokat a csúcsokat használhatná, míg jelenleg a sarok csúcsait mindkét szegmenshez külön számoljuk ki. Ezt egyelőre elvetettük, mert a mesh shaderek DX11-ben nem érhetők el.
+
+Modernebb API-ra váltva a prefix sum is gyorsítható lenne. A jelenlegi többmenetes megoldás helyett egymenetes, decoupled look-back alapú scan is használható lenne @merrill-decoupled-lookback, amelynek hordozható változata előrehaladási garancia nélküli hardveren is működik @smith-decoupled-fallback. Ezek a megoldások a blokkon belüli összegzést wave intrinsic műveletekkel gyorsítják, amelyek csak Shader Model 6-tól érhetők el, a DX11 pedig csak Shader Model 5.0-ig támogatja a shadereket.
+
+A kevés mintavételi ponttal kiértékelt görbéknél a nyírás a hegyes sarkoknál erősen torzíthatja a mintázatot (@low_res_pattern). Ez javítható, ha egy megadott szögnél élesebb sarkoknál a mintázatot újrakezdjük @rougier-polylines. Ehhez a meglévő szegmentált prefix sum is felhasználható, ilyenkor nemcsak a görbék elején, hanem ezekben a sarkokban is újraindítjuk az összegzést.
 
 // TOOD italic, "kamerához közeledő távolodó görbék"
 
@@ -1166,4 +1198,4 @@ A fejlesztés során egyes ötletek gyors kipróbálására is használtam. Pél
 
 == Saját hozzájárulás
 
-A C++ megvalósításban felhasznált Axodox keretrendszert nem én írtam. A GeometryGraph könyvtáron korábban több hallgató is dolgozott, a Bézier-görbék megjelenítését viszont teljes egészében én készítettem el.
+A C++ megvalósításban (https://github.com/Fonixian/CurveCPP) felhasznált Axodox keretrendszert nem én írtam. A GeometryGraph könyvtáron (https://github.com/ELTE-IK-CG/GeometryGraph.jl) korábban több hallgató is dolgozott, a Bézier-görbék megjelenítését viszont teljes egészében én készítettem el.

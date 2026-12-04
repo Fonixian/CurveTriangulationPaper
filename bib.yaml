@@ -114,3 +114,24 @@ sengupta-scan-primitives:
         type: Proceedings
         title: SIGGRAPH/Eurographics Workshop on Graphics Hardware
         publisher: The Eurographics Association
+
+merrill-decoupled-lookback:
+    type: Report
+    title: Single-pass Parallel Prefix Scan with Decoupled Look-back
+    author: ["Merrill, Duane", "Garland, Michael"]
+    date: 2016-03
+    serial-number: NVR-2016-002
+    organization: NVIDIA Corporation
+    url: https://research.nvidia.com/publication/2016-03_single-pass-parallel-prefix-scan-decoupled-look-back
+
+smith-decoupled-fallback:
+    type: Article
+    title: "Decoupled Fallback: A Portable Single-Pass GPU Scan"
+    author: ["Smith, Thomas", "Levien, Raph", "Owens, John D."]
+    date: 2025
+    page-range: 255-268
+    serial-number:
+        doi: 10.1145/3694906.3743326
+    parent:
+        type: Proceedings
+        title: "Proceedings of the 37th ACM Symposium on Parallelism in Algorithms and Architectures (SPAA '25)"
